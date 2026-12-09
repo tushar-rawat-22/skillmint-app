@@ -19,12 +19,37 @@ import {
   isNewPasswordAllowed,
 } from "@/modules/auth/services/passwordPolicy";
 
-const CAPTCHA_REQUIRED_MESSAGE =
-  "Please complete the security check before creating an account.";
+const CAPTCHA_REQUIRED_MESSAGE = {
+  login: "Please complete the security check before logging in.",
+  signup: "Please complete the security check before creating an account.",
+} as const;
 const CAPTCHA_LOAD_FAILURE_MESSAGE =
   "Security check could not load. Check your connection or browser settings, then reload this page.";
 const CAPTCHA_WIDGET_FAILURE_MESSAGE =
   "Security check failed. Reload this page to try again.";
+const CAPTCHA_EXPIRED_MESSAGE =
+  "Security check expired. Complete it again to continue.";
+const CAPTCHA_CONSUMED_MESSAGE =
+  "Security check was used. Complete a new challenge before retrying.";
+
+const CAPTCHA_CALLBACKS = {
+  login: {
+    success: "skillmintLoginTurnstileSuccess",
+    expired: "skillmintLoginTurnstileExpired",
+    error: "skillmintLoginTurnstileError",
+    tokenEvent: "skillmint-login-turnstile",
+    expiredEvent: "skillmint-login-turnstile-expired",
+    errorEvent: "skillmint-login-turnstile-error",
+  },
+  signup: {
+    success: "skillmintSignupTurnstileSuccess",
+    expired: "skillmintSignupTurnstileExpired",
+    error: "skillmintSignupTurnstileError",
+    tokenEvent: "skillmint-signup-turnstile",
+    expiredEvent: "skillmint-signup-turnstile-expired",
+    errorEvent: "skillmint-signup-turnstile-error",
+  },
+} as const;
 
 type AuthFormProps =
   | { mode: "login" }
@@ -39,6 +64,7 @@ export default function AuthForm(props: AuthFormProps) {
   const router = useRouter();
   const configStatus = useMemo(() => getSupabaseConfigStatus(), []);
   const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? "";
+  const captchaCallbacks = CAPTCHA_CALLBACKS[mode];
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
@@ -48,31 +74,35 @@ export default function AuthForm(props: AuthFormProps) {
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    if (mode !== "signup") return;
-
     const handleToken = (event: Event) => {
       const token = (event as CustomEvent<string>).detail ?? "";
       setCaptchaToken(token);
       if (token) setCaptchaFailureMessage("");
+    };
+    const handleExpired = () => {
+      setCaptchaToken("");
+      setCaptchaFailureMessage(CAPTCHA_EXPIRED_MESSAGE);
     };
     const handleWidgetError = () => {
       setCaptchaToken("");
       setCaptchaFailureMessage(CAPTCHA_WIDGET_FAILURE_MESSAGE);
     };
 
-    window.addEventListener("skillmint-signup-turnstile", handleToken);
+    window.addEventListener(captchaCallbacks.tokenEvent, handleToken);
+    window.addEventListener(captchaCallbacks.expiredEvent, handleExpired);
     window.addEventListener(
-      "skillmint-signup-turnstile-error",
+      captchaCallbacks.errorEvent,
       handleWidgetError,
     );
     return () => {
-      window.removeEventListener("skillmint-signup-turnstile", handleToken);
+      window.removeEventListener(captchaCallbacks.tokenEvent, handleToken);
+      window.removeEventListener(captchaCallbacks.expiredEvent, handleExpired);
       window.removeEventListener(
-        "skillmint-signup-turnstile-error",
+        captchaCallbacks.errorEvent,
         handleWidgetError,
       );
     };
-  }, [mode]);
+  }, [captchaCallbacks]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -94,8 +124,8 @@ export default function AuthForm(props: AuthFormProps) {
       return;
     }
 
-    if (mode === "signup" && turnstileSiteKey && !captchaToken) {
-      setError(CAPTCHA_REQUIRED_MESSAGE);
+    if (turnstileSiteKey && !captchaToken) {
+      setError(CAPTCHA_REQUIRED_MESSAGE[mode]);
       setMessage("");
       return;
     }
@@ -115,7 +145,12 @@ export default function AuthForm(props: AuthFormProps) {
     const result = await submitAuthCredentials(
       supabase,
       mode === "login"
-        ? { mode, email, password }
+        ? {
+            mode,
+            email,
+            password,
+            captchaToken: captchaToken || undefined,
+          }
         : {
             mode,
             email,
@@ -133,6 +168,9 @@ export default function AuthForm(props: AuthFormProps) {
       }
 
       if (result.status === "failure") {
+        if (turnstileSiteKey) {
+          setCaptchaFailureMessage(CAPTCHA_CONSUMED_MESSAGE);
+        }
         setError(
           mode === "login"
             ? "Login could not be completed. Please try again."
@@ -157,7 +195,7 @@ export default function AuthForm(props: AuthFormProps) {
         "Account created. Check your email if confirmation is required, then use Data & privacy to import any anonymous browser workspace.",
       );
     } finally {
-      if (mode === "signup" && turnstileSiteKey) {
+      if (turnstileSiteKey) {
         setCaptchaToken("");
         try {
           (
@@ -218,10 +256,10 @@ export default function AuthForm(props: AuthFormProps) {
 
   return (
     <>
-      {mode === "signup" && turnstileSiteKey ? (
+      {turnstileSiteKey ? (
         <>
-          <Script id="skillmint-signup-turnstile-callbacks" strategy="afterInteractive">
-            {`window.skillmintSignupTurnstileSuccess = function(token) { window.dispatchEvent(new CustomEvent('skillmint-signup-turnstile', { detail: token })); }; window.skillmintSignupTurnstileExpired = function() { window.dispatchEvent(new CustomEvent('skillmint-signup-turnstile', { detail: '' })); }; window.skillmintSignupTurnstileError = function() { window.dispatchEvent(new CustomEvent('skillmint-signup-turnstile-error')); };`}
+          <Script id={`skillmint-${mode}-turnstile-callbacks`} strategy="afterInteractive">
+            {`window.${captchaCallbacks.success} = function(token) { window.dispatchEvent(new CustomEvent('${captchaCallbacks.tokenEvent}', { detail: token })); }; window.${captchaCallbacks.expired} = function() { window.dispatchEvent(new CustomEvent('${captchaCallbacks.expiredEvent}')); }; window.${captchaCallbacks.error} = function() { window.dispatchEvent(new CustomEvent('${captchaCallbacks.errorEvent}')); };`}
           </Script>
           <Script
             src="https://challenges.cloudflare.com/turnstile/v0/api.js"
@@ -276,15 +314,15 @@ export default function AuthForm(props: AuthFormProps) {
           />
         </div>
 
-        {mode === "signup" && turnstileSiteKey ? (
+        {turnstileSiteKey ? (
           <div className="-mx-8 mt-4 flex justify-center sm:mx-0" aria-label="Security check">
             <div
               className="cf-turnstile"
               data-sitekey={turnstileSiteKey}
               data-size="flexible"
-              data-callback="skillmintSignupTurnstileSuccess"
-              data-expired-callback="skillmintSignupTurnstileExpired"
-              data-error-callback="skillmintSignupTurnstileError"
+              data-callback={captchaCallbacks.success}
+              data-expired-callback={captchaCallbacks.expired}
+              data-error-callback={captchaCallbacks.error}
             />
           </div>
         ) : null}
@@ -310,7 +348,7 @@ export default function AuthForm(props: AuthFormProps) {
 
         <button
           type="submit"
-          disabled={isSubmitting || Boolean(mode === "signup" && turnstileSiteKey && !captchaToken)}
+          disabled={isSubmitting || Boolean(turnstileSiteKey && !captchaToken)}
           className={`${premiumPrimaryCta} mt-5 w-full`}
         >
           {isSubmitting ? "Please wait..." : getSubmitLabel(mode)}

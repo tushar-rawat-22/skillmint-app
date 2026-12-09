@@ -23,6 +23,7 @@ type Account = typeof ACCOUNT_A;
 type ProviderMode =
   | "success"
   | "reject"
+  | "captcha-failed"
   | "abort"
   | "malformed"
   | "rate-limit";
@@ -60,6 +61,7 @@ export class SyntheticProvider {
   private failures = new Map<string, number>();
   private authUserOverrides: string[] = [];
   private usedRecoveryCodes = new Set<string>();
+  private loginBodies: Record<string, unknown>[] = [];
   private passwordResetBodies: Record<string, unknown>[] = [];
   private proofBriefs = new Map<string, Record<string, unknown>>();
 
@@ -95,6 +97,10 @@ export class SyntheticProvider {
 
   latestPasswordResetBody(): Record<string, unknown> | null {
     return this.passwordResetBodies.at(-1) ?? null;
+  }
+
+  latestLoginBody(): Record<string, unknown> | null {
+    return this.loginBodies.at(-1) ?? null;
   }
 
   latestPasswordResetUrl(): URL | null {
@@ -197,11 +203,25 @@ export class SyntheticProvider {
           ? "auth:refresh"
           : "auth:login";
 
+      if (kind === "auth:login") {
+        this.loginBodies.push(body);
+      }
+
       this.record(kind, account?.id ?? null, url);
       await this.releaseGate(kind);
 
       if (this.loginMode === "abort") {
         await route.abort("connectionfailed");
+        return;
+      }
+
+      if (this.loginMode === "captcha-failed") {
+        await json(route, 400, {
+          error: "captcha_failed",
+          error_description: "RAW_SYNTHETIC_CAPTCHA_PROVIDER_DETAIL",
+          code: "captcha_failed",
+          msg: "RAW_SYNTHETIC_CAPTCHA_PROVIDER_DETAIL",
+        });
         return;
       }
 

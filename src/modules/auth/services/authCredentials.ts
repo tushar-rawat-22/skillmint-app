@@ -5,6 +5,9 @@ type AuthCredentialClient = {
     signInWithPassword(input: {
       email: string;
       password: string;
+      options?: {
+        captchaToken?: string;
+      };
     }): PromiseLike<{ error: unknown }>;
     signUp(input: {
       email: string;
@@ -25,6 +28,7 @@ export type AuthCredentialRequest =
       mode: "login";
       email: string;
       password: string;
+      captchaToken?: string;
     }
   | {
       mode: "signup";
@@ -63,6 +67,9 @@ export async function submitAuthCredentials(
       const { error } = await client.auth.signInWithPassword({
         email: request.email.trim(),
         password: request.password,
+        ...(request.captchaToken
+          ? { options: { captchaToken: request.captchaToken } }
+          : {}),
       });
 
       return error

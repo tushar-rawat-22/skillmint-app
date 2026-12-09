@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Script from "next/script";
 
 import DashboardLayout from "@/components/dashboard/layout/DashboardLayout";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
@@ -57,6 +58,29 @@ import {
 } from "@/modules/data-controls/trustCenterState";
 
 const ACCOUNT_DELETE_CONFIRMATION = "DELETE MY ACCOUNT";
+const ACCOUNT_DELETE_CAPTCHA_LOAD_FAILURE =
+  "Account deletion security check could not load. Check your connection or browser settings, then reopen this dialog.";
+const ACCOUNT_DELETE_CAPTCHA_WIDGET_FAILURE =
+  "Account deletion security check failed. Close and reopen this dialog to try again.";
+const ACCOUNT_DELETE_CAPTCHA_EXPIRED =
+  "Account deletion security check expired. Complete it again to continue.";
+const ACCOUNT_DELETE_CAPTCHA_CONSUMED =
+  "Account deletion security check was used. Complete a new challenge before retrying.";
+
+type TurnstileWidgetApi = {
+  render: (
+    container: HTMLElement,
+    options: {
+      sitekey: string;
+      size: "flexible";
+      callback: (token: string) => void;
+      "expired-callback": () => void;
+      "error-callback": () => void;
+    },
+  ) => string;
+  remove: (widgetId: string) => void;
+  reset: (widgetId: string) => void;
+};
 
 type AsyncState<T> =
   | {
@@ -130,6 +154,8 @@ const IDLE_ACCOUNT_COUNTS: AccountCountsLoadState = {
 };
 
 export default function DataSettingsPage() {
+  const turnstileSiteKey =
+    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim() ?? "";
   const {
     user,
     session,
@@ -229,9 +255,19 @@ export default function DataSettingsPage() {
   const [accountDeleteConfirmation, setAccountDeleteConfirmation] =
     useState("");
   const [accountDeletePassword, setAccountDeletePassword] = useState("");
+  const [accountDeleteCaptchaToken, setAccountDeleteCaptchaToken] =
+    useState("");
+  const [accountDeleteCaptchaMessage, setAccountDeleteCaptchaMessage] =
+    useState("");
+  const [isAccountDeleteCaptchaScriptReady, setIsAccountDeleteCaptchaScriptReady] =
+    useState(false);
+  const [hasAccountDeleteCaptchaScriptFailed, setHasAccountDeleteCaptchaScriptFailed] =
+    useState(false);
   const [oauthReauthenticationReady, setOAuthReauthenticationReady] =
     useState(false);
   const accountDeletePasswordValueRef = useRef("");
+  const accountDeleteCaptchaContainerRef = useRef<HTMLDivElement>(null);
+  const accountDeleteCaptchaWidgetRef = useRef<string | null>(null);
   const accountDeleteConfirmationInputRef = useRef<HTMLInputElement>(null);
   const accountDeletionTokenRef = useRef(0);
   const activeAccountDeletionRef = useRef<OwnedRequestIdentity | null>(null);
@@ -247,6 +283,7 @@ export default function DataSettingsPage() {
       activeSavedReportsDeletionRef.current = null;
       activeAccountDeletionRef.current = null;
       accountDeletePasswordValueRef.current = "";
+      accountDeleteCaptchaWidgetRef.current = null;
       browserSummaryReloadRef.current = () => undefined;
     };
   }, []);
@@ -425,6 +462,8 @@ export default function DataSettingsPage() {
     setOAuthReauthenticationReady(false);
     accountDeletePasswordValueRef.current = "";
     setAccountDeletePassword("");
+    setAccountDeleteCaptchaToken("");
+    setAccountDeleteCaptchaMessage("");
     setAccountDeleteConfirmation("");
 
     const live = liveRequestContextRef.current;
@@ -525,6 +564,69 @@ export default function DataSettingsPage() {
     !contextChanged;
   const visibleShowAccountDeleteDialog = showAccountDeleteDialog &&
     !contextChanged;
+
+  useEffect(() => {
+    if (
+      !visibleShowAccountDeleteDialog ||
+      isGoogleDeletionAccount ||
+      !turnstileSiteKey ||
+      !isAccountDeleteCaptchaScriptReady
+    ) {
+      return;
+    }
+
+    const container = accountDeleteCaptchaContainerRef.current;
+    const turnstile = getTurnstileWidgetApi();
+    if (!container || !turnstile) {
+      setAccountDeleteCaptchaToken("");
+      setAccountDeleteCaptchaMessage(ACCOUNT_DELETE_CAPTCHA_LOAD_FAILURE);
+      return;
+    }
+
+    let isActive = true;
+    try {
+      const widgetId = turnstile.render(container, {
+        sitekey: turnstileSiteKey,
+        size: "flexible",
+        callback: (token) => {
+          if (!isActive) return;
+          setAccountDeleteCaptchaToken(token);
+          setAccountDeleteCaptchaMessage("");
+        },
+        "expired-callback": () => {
+          if (!isActive) return;
+          setAccountDeleteCaptchaToken("");
+          setAccountDeleteCaptchaMessage(ACCOUNT_DELETE_CAPTCHA_EXPIRED);
+        },
+        "error-callback": () => {
+          if (!isActive) return;
+          setAccountDeleteCaptchaToken("");
+          setAccountDeleteCaptchaMessage(ACCOUNT_DELETE_CAPTCHA_WIDGET_FAILURE);
+        },
+      });
+      accountDeleteCaptchaWidgetRef.current = widgetId;
+    } catch {
+      setAccountDeleteCaptchaToken("");
+      setAccountDeleteCaptchaMessage(ACCOUNT_DELETE_CAPTCHA_WIDGET_FAILURE);
+    }
+
+    return () => {
+      isActive = false;
+      const widgetId = accountDeleteCaptchaWidgetRef.current;
+      accountDeleteCaptchaWidgetRef.current = null;
+      if (!widgetId) return;
+      try {
+        turnstile.remove(widgetId);
+      } catch {
+        // A removed or unavailable widget cannot issue a reusable token.
+      }
+    };
+  }, [
+    isAccountDeleteCaptchaScriptReady,
+    isGoogleDeletionAccount,
+    turnstileSiteKey,
+    visibleShowAccountDeleteDialog,
+  ]);
   const shouldOfferImport = Boolean(
     typeof currentUserId === "string" &&
     !isAuthLoading &&
@@ -984,6 +1086,20 @@ export default function DataSettingsPage() {
       return;
     }
 
+    if (
+      !isGoogleDeletionAccount &&
+      turnstileSiteKey &&
+      !accountDeleteCaptchaToken
+    ) {
+      publishAccountDeletionState({
+        status: "error",
+        data: null,
+        message: null,
+        error: "Complete the account deletion security check to continue.",
+      });
+      return;
+    }
+
     const request: OwnedRequestIdentity = {
       ownerKey: live.ownerKey,
       contextEpoch: live.contextEpoch,
@@ -1030,6 +1146,7 @@ export default function DataSettingsPage() {
       createSupabaseAccountReauthenticationClient();
     const deletionEmail = user.email;
     const password = accountDeletePasswordValueRef.current;
+    const captchaToken = accountDeleteCaptchaToken;
 
     try {
       const supabase = reauthenticationClient;
@@ -1048,6 +1165,9 @@ export default function DataSettingsPage() {
       const reauthentication = await supabase.auth.signInWithPassword({
         email: deletionEmail,
         password,
+        options: {
+          captchaToken: captchaToken || undefined,
+        },
       });
       clearAccountDeletePassword();
 
@@ -1082,6 +1202,7 @@ export default function DataSettingsPage() {
       }
     } finally {
       clearAccountDeletePassword();
+      resetAccountDeleteCaptcha(true);
       if (isSameOwnedRequest(activeAccountDeletionRef.current, request)) {
         activeAccountDeletionRef.current = null;
       }
@@ -1167,6 +1288,21 @@ export default function DataSettingsPage() {
     setAccountDeletePassword("");
   }
 
+  function resetAccountDeleteCaptcha(wasConsumed = false) {
+    setAccountDeleteCaptchaToken("");
+    if (wasConsumed) {
+      setAccountDeleteCaptchaMessage(ACCOUNT_DELETE_CAPTCHA_CONSUMED);
+    }
+    const turnstile = getTurnstileWidgetApi();
+    const widgetId = accountDeleteCaptchaWidgetRef.current;
+    if (!turnstile || !widgetId) return;
+    try {
+      turnstile.reset(widgetId);
+    } catch {
+      setAccountDeleteCaptchaMessage(ACCOUNT_DELETE_CAPTCHA_WIDGET_FAILURE);
+    }
+  }
+
   function isCurrentAccountDeletionRequest(
     request: OwnedRequestIdentity,
   ): boolean {
@@ -1202,6 +1338,23 @@ export default function DataSettingsPage() {
 
   return (
     <DashboardLayout>
+      {turnstileSiteKey ? (
+        <Script
+          src="https://challenges.cloudflare.com/turnstile/v0/api.js"
+          strategy="afterInteractive"
+          onReady={() => {
+            setIsAccountDeleteCaptchaScriptReady(true);
+            setHasAccountDeleteCaptchaScriptFailed(false);
+            setAccountDeleteCaptchaMessage("");
+          }}
+          onError={() => {
+            setIsAccountDeleteCaptchaScriptReady(false);
+            setHasAccountDeleteCaptchaScriptFailed(true);
+            setAccountDeleteCaptchaToken("");
+            setAccountDeleteCaptchaMessage(ACCOUNT_DELETE_CAPTCHA_LOAD_FAILURE);
+          }}
+        />
+      ) : null}
       <main className={premiumPageStack}>
         <section className={premiumHeroSurface}>
           <p className={premiumEyebrow}>
@@ -1546,6 +1699,12 @@ export default function DataSettingsPage() {
               onClick={() => {
                 accountDeletePasswordValueRef.current = "";
                 setAccountDeletePassword("");
+                setAccountDeleteCaptchaToken("");
+                setAccountDeleteCaptchaMessage(
+                  hasAccountDeleteCaptchaScriptFailed
+                    ? ACCOUNT_DELETE_CAPTCHA_LOAD_FAILURE
+                    : "",
+                );
                 setOAuthReauthenticationReady(false);
                 setAccountDeleteConfirmation("");
                 setShowAccountDeleteDialog(true);
@@ -1631,7 +1790,12 @@ export default function DataSettingsPage() {
           }
           isProcessing={visibleAccountDeletionState.status === "loading"}
           confirmDisabled={
-            accountDeleteConfirmation !== ACCOUNT_DELETE_CONFIRMATION
+            accountDeleteConfirmation !== ACCOUNT_DELETE_CONFIRMATION ||
+            Boolean(
+              !isGoogleDeletionAccount &&
+              turnstileSiteKey &&
+              !accountDeleteCaptchaToken,
+            )
           }
           onConfirm={
             isGoogleDeletionAccount && !oauthReauthenticationReady
@@ -1641,6 +1805,8 @@ export default function DataSettingsPage() {
           initialFocusRef={accountDeleteConfirmationInputRef}
           onClose={() => {
             clearAccountDeletePassword();
+            resetAccountDeleteCaptcha();
+            setAccountDeleteCaptchaMessage("");
             setOAuthReauthenticationReady(false);
             setAccountDeleteConfirmation("");
             setShowAccountDeleteDialog(false);
@@ -1679,6 +1845,27 @@ export default function DataSettingsPage() {
                 }}
                 className="mt-2 w-full rounded-xl border border-rose-200 bg-white px-4 py-3 text-sm text-slate-950 outline-none focus:border-rose-500 focus:ring-4 focus:ring-rose-100"
               />
+
+              {turnstileSiteKey ? (
+                <div className="mt-5">
+                  <p className="text-sm font-bold text-slate-950">
+                    Account deletion security check
+                  </p>
+                  <div className="-mx-2 mt-2 flex justify-center sm:mx-0">
+                    <div
+                      ref={accountDeleteCaptchaContainerRef}
+                      aria-label="Account deletion security check"
+                    />
+                  </div>
+                  <div role="alert" aria-atomic="true">
+                    {accountDeleteCaptchaMessage ? (
+                      <p className="mt-3 rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm leading-6 text-rose-800">
+                        {accountDeleteCaptchaMessage}
+                      </p>
+                    ) : null}
+                  </div>
+                </div>
+              ) : null}
             </>
           )}
 
@@ -1700,6 +1887,11 @@ export default function DataSettingsPage() {
       </main>
     </DashboardLayout>
   );
+}
+
+function getTurnstileWidgetApi(): TurnstileWidgetApi | null {
+  const value = (window as Window & { turnstile?: TurnstileWidgetApi }).turnstile;
+  return value ?? null;
 }
 
 function isOAuthReauthenticationRedirect(
