@@ -60,7 +60,7 @@ const ACL_NORMALIZATION_SHA256 =
 const BASELINE_PACKAGE_LOCK_SHA256 =
   "e7223d454d346a5f5407a0989731ec7d76964be77c5f16f3bf654f0903441ae5";
 const SECURITY_PACKAGE_LOCK_SHA256 =
-  "0e1d179bdab0205f27fede8c39011ef33fa0cdf456b5aba7429d44645e4becf4";
+  "1befeb7b7f7ed1d6b0224624d3546191c55b2741f7a4c4998fc86c8da96a77f9";
 
 const FROZEN_MIGRATIONS = [
   {
@@ -1814,6 +1814,17 @@ test("package metadata permits only authorized fixture scripts and audited lock 
     "1.2.2",
   );
   assert.equal(currentLock.packages["node_modules/mammoth"].version, "1.12.0");
+  assert.equal(currentLock.packages["node_modules/cross-spawn"].version, "7.1.2");
+  assert.equal(
+    currentLock.packages["node_modules/typescript-eslint"].version,
+    "8.75.0",
+  );
+  assert.equal(
+    currentLock.packages[
+      "node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch"
+    ].version,
+    "11.0.12",
+  );
   assert.equal(
     currentLock.packages["node_modules/mammoth/node_modules/argparse"].version,
     "1.0.10",
@@ -1830,7 +1841,7 @@ test("package metadata permits only authorized fixture scripts and audited lock 
     currentLock.packages[
       "node_modules/@typescript-eslint/typescript-estree/node_modules/brace-expansion"
     ].version,
-    "5.0.12",
+    "5.1.4",
   );
 });
 
