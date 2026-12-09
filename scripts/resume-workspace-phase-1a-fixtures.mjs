@@ -1647,7 +1647,7 @@ test("package metadata permits only authorized fixture scripts and audited lock 
   delete currentWithoutScripts.scripts;
   delete baselineWithoutScripts.scripts;
 
-  assert.equal(currentPackage.dependencies.next, "16.4.1");
+  assert.equal(currentPackage.dependencies.next, "16.4.5");
   assert.equal(currentPackage.devDependencies["eslint-config-next"], "16.4.1");
   assert.equal(currentPackage.overrides["source-map-js"], "1.2.2");
   assert.equal(currentPackage.overrides["js-yaml"], "4.3.2");
