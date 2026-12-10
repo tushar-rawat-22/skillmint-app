@@ -6,6 +6,8 @@ on:
       - main
     paths:
       - ".github/workflows/production-migration-rehearsal.yml"
+      - "scripts/account-deletion-recruiter-cleanup-database-integration.mjs"
+      - "scripts/account-deletion-recruiter-cleanup-fixtures.mjs"
       - "scripts/block6-rollout-foundation-fixtures.mjs"
       - "scripts/production-local-migration-rehearsal.mjs"
       - "scripts/production-local-migration-rehearsal-fixtures.mjs"
@@ -87,6 +89,9 @@ jobs:
 
       - name: Verify OAuth deletion reauthentication database boundaries
         run: npm run test:oauth-deletion-reauth:database
+
+      - name: Verify V14 account-deletion recruiter cleanup regression
+        run: npm run test:account-deletion-recruiter-cleanup:database
 
       - name: Verify Proof Brief share-expiry database boundaries
         run: |
