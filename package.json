@@ -21,6 +21,8 @@
     "fixtures:proof-brief": "node scripts/proof-brief-fixtures.mjs",
     "fixtures:recruiter-evidence": "node scripts/recruiter-evidence-fixtures.mjs",
     "fixtures:recruiter-evidence:database": "node scripts/recruiter-evidence-database-integration.mjs",
+    "test:account-deletion-recruiter-cleanup:fixtures": "node scripts/account-deletion-recruiter-cleanup-fixtures.mjs",
+    "test:account-deletion-recruiter-cleanup:database": "node scripts/account-deletion-recruiter-cleanup-database-integration.mjs",
     "fixtures:proof-brief:database": "node scripts/proof-brief-database-integration.mjs",
     "check:public-evidence-demo-client-bundles": "node scripts/public-evidence-demo-fixtures.mjs --require-client-build",
     "fixtures:documentation-status": "node scripts/documentation-status-fixtures.mjs",

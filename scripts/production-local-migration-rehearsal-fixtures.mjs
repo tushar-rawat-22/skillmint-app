@@ -30,16 +30,21 @@ equal(
   "rehearsal scenarios changed",
 );
 equal(BASELINE_VERSION, "20260723000200", "baseline is not exact V1+V2");
-equal(ORDERED_VERSIONS.length, 17, "migration chain length changed");
+equal(ORDERED_VERSIONS.length, 18, "migration chain length changed");
 equal(
   ORDERED_VERSIONS.at(-1),
-  "20261013184117",
+  "20261210171711",
   "rehearsal no longer ends at the latest ordered migration",
 );
 equal(
-  ORDERED_VERSIONS.slice(-3),
-  ["20260911001350", "20260912001400", "20261013184117"],
-  "V15 and V14 must remain ordered before pending V16",
+  ORDERED_VERSIONS.slice(-4),
+  [
+    "20260911001350",
+    "20260912001400",
+    "20261013184117",
+    "20261210171711",
+  ],
+  "V15, V14, and pending V16 must remain ordered before the forward deletion repair",
 );
 equal(
   {

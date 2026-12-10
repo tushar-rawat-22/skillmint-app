@@ -6,6 +6,8 @@
 
 > **Auth convergence repair (November 12, 2026): VERIFIED WITH ISOLATED MOCKS.** A regression reproduced that an accepted provider deletion could be reported as success without a final identity lookup. The server now requires the same bounded provider-confirmed 404-plus-null absence result after every deletion response. This is deterministic engineering evidence, not a Production account-deletion claim.
 
+> **Issue #195 engineering preparation (December 10, 2026): LOCALLY VERIFIED, PRODUCTION UNAPPLIED.** The forward migration `20261210171711_restore_v11_account_deletion_cleanup.sql` restores only the two V11 recruiter-table cleanup and `verified_absent` branches omitted by V14. Its SHA-256 is `ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74`. Production migration remains unapplied; the confirmed function-coverage defect remains a launch blocker.
+
 `POST /api/account/delete` accepts only bounded JSON containing exact `DELETE MY ACCOUNT`. It rejects unexpected fields and client identity authority (`userId`, `user_id`, email, owner, or account fields). It derives the account from the provider-validated Bearer session, requires a present allowed Origin, and returns fixed no-store responses without provider errors, identifiers, or table names.
 
 SkillMint currently supports email/password authentication. The browser sends the current password directly to Supabase `signInWithPassword`; it never enters the SkillMint request, URL, or browser storage. The route requires the validated provider identity and a signed detailed password AMR event no older than 600 seconds. Token issuance, refresh, confirmation text, and client timestamps are not reauthentication evidence. OAuth/social and malformed AMR evidence fail closed.
@@ -40,6 +42,41 @@ attests to their absence, and an Auth-stage failure can leave recruiter-owned
 rows after other account data was removed. Restoring that explicit preparation
 coverage requires a separately reviewed forward migration and Production
 authorization; it was not changed or applied by the November 12 repair.
+
+The Issue #195 repair preserves the existing function signature, owner
+`postgres`, `SECURITY DEFINER`, `search_path=pg_catalog`, service-role-only
+execution, generic HTTP response, Auth ordering, and all existing V14 cleanup.
+The regression first reinstalls the exact V14 function in isolated local
+Supabase and proves that it can return `verified_absent=true` while a target
+recruiter row remains after simulated Auth-stage failure. The repaired function
+then proves recruiter/candidate and Account A/B isolation, candidate-controlled
+feedback retention with a cleared internal recruiter reference, partial-state
+recovery, idempotent retry, concurrent convergence, and fail-closed verification
+when a synthetic trigger suppresses recruiter-row deletion. These are synthetic
+database results, not a real-user or Production deletion result.
+
+The migration was created by the pinned Supabase CLI and is ordered after the
+still-pending V16 migration `20261013184117_proof_brief_share_expiry.sql`.
+Therefore a normal remote command that applies all pending migrations would
+also apply V16 and is forbidden while V16 remains unauthorized. Merge and
+deployment do not apply database migrations in this repository. Any future
+Production rollout requires explicit founder approval, a named operator and
+maintenance window, a fresh read-only target and migration-history preflight,
+current verified recovery evidence, and a dry run proving that the operator
+procedure presents exactly the reviewed Issue #195 migration and excludes V16.
+No remote `db push`, `migration up`, SQL-editor execution, migration-history
+repair, user deletion, or backfill is authorized by this document.
+
+Recovery is forward-only. Before an authorized apply, capture the installed
+function definition, owner, configuration, ACLs, and migration history. A
+statement failure rolls the transaction back. If postflight catalog or
+behavior checks fail after commit, stop account-deletion operations and ship a
+new reviewed corrective migration restoring the captured definition; do not
+edit V11, V14, or this migration and do not falsify migration history. Use the
+verified logical restore only for wider database damage under a separately
+approved incident procedure. Because the repair performs no backfill and adds
+no schema objects, rollback is expected to concern the function definition
+only.
 
 After confirmed server success the Trust Center removes only the captured owner’s browser partitions, preserves anonymous/other-account/global data, and does not let late Account A completion sign out Account B.
 
