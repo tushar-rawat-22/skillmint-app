@@ -125,6 +125,10 @@ for (const required of [
   "founder approval",
   "V16",
   "Production migration remains unapplied",
+  "disposable workdir",
+  "db push --dry-run --linked --workdir <disposable-workdir>",
+  "must list exactly `20261210171711_restore_v11_account_deletion_cleanup.sql`",
+  "these instructions do not authorize running it",
 ]) {
   assert.ok(docs.includes(required), `documentation is missing ${required}`);
 }

@@ -67,6 +67,30 @@ procedure presents exactly the reviewed Issue #195 migration and excludes V16.
 No remote `db push`, `migration up`, SQL-editor execution, migration-history
 repair, user deletion, or backfill is authorized by this document.
 
+The safe sequencing design is explicit but remains unapproved. First merge only
+an exact, green reviewed repair commit; merge performs no database action. A
+separate operations review must then build a disposable workdir from that exact
+commit containing the pinned Supabase configuration, every already-applied
+V1–V15 migration, and only the Issue #195 repair as pending. It must omit V16,
+roles, seeds, environment files, and credentials, and hash-check every included
+migration before use. With fresh read-only Production history and catalog proof,
+current recovery evidence, and a named operator/window, pinned CLI `2.109.1`
+must run `db push --dry-run --linked --workdir <disposable-workdir>`. The dry run
+must list exactly `20261210171711_restore_v11_account_deletion_cleanup.sql` and
+no seed, role, or other migration; otherwise stop.
+
+Only a later dated founder approval naming that exact commit, migration hash,
+target, operator, window, abort thresholds, and recovery owner may authorize the
+same pinned CLI and unchanged disposable workdir to apply the repair. Immediate
+postflight must verify migration history, function body/signature, owner,
+`SECURITY DEFINER`, `search_path`, service-role-only execute ACL, Account A/B
+isolation, recruiter/candidate ownership, retry convergence, and zero durable
+synthetic rows. V16 remains absent and unauthorized. Because it would then be
+an earlier missing migration, any future V16 rollout requires its own reviewed
+`--include-all` dry run that lists only V16, fresh evidence, and separate founder
+approval. This plan must be rehearsed in an isolated clone before Production;
+these instructions do not authorize running it.
+
 Recovery is forward-only. Before an authorized apply, capture the installed
 function definition, owner, configuration, ACLs, and migration history. A
 statement failure rolls the transaction back. If postflight catalog or

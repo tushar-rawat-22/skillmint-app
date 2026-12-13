@@ -89,6 +89,7 @@ const rolloutFoundationPaths = [
   "supabase/schema_v15_oauth_deletion_reauthentication.sql",
   "supabase/schema_v14_candidate_job_lifecycle.sql",
   "supabase/schema_v16_proof_brief_share_expiry.sql",
+  "supabase/schema_v14_1_account_deletion_recruiter_cleanup.sql",
   "supabase/migrations/20260723000100_schema_v1.sql",
   "supabase/migrations/20260723000200_schema_v2_feedback.sql",
   "supabase/migrations/20260723000300_schema_v3_data_controls.sql",
@@ -106,6 +107,7 @@ const rolloutFoundationPaths = [
   "supabase/migrations/20260911001350_schema_v15_oauth_deletion_reauthentication.sql",
   "supabase/migrations/20260912001400_schema_v14_candidate_job_lifecycle.sql",
   "supabase/migrations/20261013184117_proof_brief_share_expiry.sql",
+  "supabase/migrations/20261210171711_restore_v11_account_deletion_cleanup.sql",
   "supabase/migrations/manifest.json",
 ];
 
@@ -230,6 +232,13 @@ const migrations = [
     hash: "99166341fa448a69fdc4a13e03610a724e38eaeb3313e089828e5487d3a39d12",
     classification: "pending_proof_brief_share_expiry",
   },
+  {
+    version: "20261210171711",
+    source: "supabase/schema_v14_1_account_deletion_recruiter_cleanup.sql",
+    migration: "supabase/migrations/20261210171711_restore_v11_account_deletion_cleanup.sql",
+    hash: "ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74",
+    classification: "pending_account_deletion_recruiter_cleanup",
+  },
 ];
 
 for (const item of migrations) {
@@ -246,7 +255,7 @@ const migrationSqlFiles = readdirSync(join(root, "supabase/migrations"))
 equal(
   migrationSqlFiles,
   migrations.map((item) => basename(item.migration)),
-  "migration directory must contain the exact ordered seventeen SQL files",
+  "migration directory must contain the exact ordered eighteen SQL files",
 );
 
 const manifest = JSON.parse(text("supabase/migrations/manifest.json"));
@@ -281,7 +290,7 @@ equal(
   "history_only_no_sql_execution",
   "migration repair must be history-only",
 );
-equal(manifest.ordered_migrations.length, 17, "manifest must contain seventeen migrations");
+equal(manifest.ordered_migrations.length, 18, "manifest must contain eighteen migrations");
 
 manifest.ordered_migrations.forEach((entry, index) => {
   const expected = migrations[index];
@@ -323,6 +332,7 @@ equal(manifest.ordered_migrations[13].version, migrations[13].version, "access r
 equal(manifest.ordered_migrations[14].version, migrations[14].version, "OAuth deletion reauthentication must follow access requests");
 equal(manifest.ordered_migrations[15].version, migrations[15].version, "candidate lifecycle must follow OAuth deletion reauthentication");
 equal(manifest.ordered_migrations[16].version, migrations[16].version, "Proof Brief expiry must follow candidate lifecycle");
+equal(manifest.ordered_migrations[17].version, migrations[17].version, "account-deletion recruiter cleanup must follow Proof Brief expiry");
 
 const config = text("supabase/config.toml");
 check(config.startsWith("# Generated with Supabase CLI 2.109.1 for local and migration tooling."), "config provenance missing");

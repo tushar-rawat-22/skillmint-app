@@ -1685,6 +1685,8 @@ test("package metadata permits only authorized fixture scripts and audited lock 
       "fixtures:recruiter-evidence:database",
       "fixtures:resume-comparison",
       "fixtures:resume-workspace-phase-1a",
+      "test:account-deletion-recruiter-cleanup:database",
+      "test:account-deletion-recruiter-cleanup:fixtures",
       "test:e2e:controlled-access",
       "test:e2e:forgot-password",
       "test:e2e:launch-hardening",
