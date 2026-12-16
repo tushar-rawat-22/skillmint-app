@@ -14,6 +14,12 @@ self-signup is disabled, Request Access does not create an account, and the
 authenticated Candidate and Recruiter workspaces are available only to
 admitted accounts.
 
+Release status as of December 16, 2026: Production database history is verified
+through V15. V16 and the Issue #195 account-deletion repair remain unapplied and
+unauthorized; PR #201 is review-branch work, not shipped behavior. Public signup
+remains controlled under issue #130, and paid commercial launch remains blocked
+on the zero-cash hosting decision in issue #184.
+
 ## Why I built it
 
 I built SkillMint because most resume tools stop at a score. A score alone does not help someone decide which roles fit their current profile, which claims have supporting evidence, which role deserves focus, or what work to complete next.

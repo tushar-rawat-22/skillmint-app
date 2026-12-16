@@ -8,6 +8,7 @@ on:
       - ".github/workflows/production-migration-rehearsal.yml"
       - "scripts/account-deletion-recruiter-cleanup-database-integration.mjs"
       - "scripts/account-deletion-recruiter-cleanup-fixtures.mjs"
+      - "scripts/account-deletion-repair-rollout-rehearsal.mjs"
       - "scripts/block6-rollout-foundation-fixtures.mjs"
       - "scripts/production-local-migration-rehearsal.mjs"
       - "scripts/production-local-migration-rehearsal-fixtures.mjs"
@@ -84,14 +85,20 @@ jobs:
       - name: Start isolated local Supabase
         run: supabase start
 
+      - name: Reset isolated target to exact applied Production history
+        run: supabase db reset --local --no-seed --version 20260912001400
+
+      - name: Prove the disposable workdir lists only the Issue 195 repair
+        run: npm run test:account-deletion-repair-rollout:local
+
+      - name: Verify repair independence from V16 and deletion boundaries
+        run: npm run test:account-deletion-recruiter-cleanup:database
+
       - name: Execute all ordered migrations
         run: node scripts/production-local-migration-rehearsal.mjs --execute
 
       - name: Verify OAuth deletion reauthentication database boundaries
         run: npm run test:oauth-deletion-reauth:database
-
-      - name: Verify V14 account-deletion recruiter cleanup regression
-        run: npm run test:account-deletion-recruiter-cleanup:database
 
       - name: Verify Proof Brief share-expiry database boundaries
         run: |

@@ -6,9 +6,9 @@ This is the current authority for SkillMint Production schema rollout. No separa
 
 The Issue #195 repair is timestamped after V16. A normal apply-all or remote push would therefore apply unauthorized V16 before the repair. Do not use that path. Merging the repair PR does not authorize either migration and cannot be followed by Production execution until the founder separately approves a reviewed one-migration operator procedure that excludes V16, fresh read-only preflight, current recovery evidence, and exact postflight.
 
-## Latest recorded connected Production evidence
+## Latest connected Production evidence
 
-Independent read-only evidence dated October 15, 2026 reconfirms the canonical Supabase project `skillmint-beta` as healthy with this Production migration history. It also reconfirms V16 absent, the expected relevant function/ACL state, and no material drift against the repository recovery contract:
+Fresh read-only evidence dated December 16, 2026 reconfirms the canonical Supabase project `skillmint-beta` as `ACTIVE_HEALTHY` with this Production migration history. It reconfirms both pending versions absent. Catalog inspection returned the exact frozen `prepare_account_deletion(uuid)` result type, owner `postgres`, `SECURITY DEFINER`, `search_path=pg_catalog`, denied `PUBLIC`/`anon`/`authenticated` execution, allowed `service_role` execution, present V14 lifecycle cleanup, and absent recruiter-map/candidate-review branches. No user rows or secrets were read.
 
 1. `20260723000100`
 2. `20260723000200`
@@ -100,6 +100,34 @@ That same July record said: `Provider signup is disabled and email login is enab
 Backup files and user data must never enter Git, CI artifacts, application logs, email, or chat.
 
 ## Rehearsal and recovery evidence
+
+### Issue #195 disposable-workdir gate
+
+The operator workdir is generated, not hand-curated. From the exact reviewed
+commit, run `node scripts/account-deletion-repair-rollout-rehearsal.mjs
+--prepare <absolute-nonexistent-path>`. The generator accepts only manifest
+entries classified as verified Production history plus the exact repair. It
+verifies the source and migration hashes, writes a sanitized operator manifest,
+and rejects a path inside the repository. Its exact inventory is `config.toml`,
+the sixteen applied migrations, the repair migration, and the operator
+manifest—never V16, roles, seed, `.env`, credentials, or user data.
+
+Protected CI must first reset its isolated local target through
+`20260912001400` and then run
+`npm run test:account-deletion-repair-rollout:local`. Pinned Supabase CLI
+`2.109.1` must report exactly the repair from a local `db push --dry-run`; the
+database regression then applies the SQL directly only to the disposable local
+database before V16 exists. This proves ordering and dependency independence
+without a hosted write. Any other pending file fails the job.
+
+Production remains a separate, non-mutating preflight. After a named operator
+links only the generated workdir to the freshly verified target, both
+`migration list --linked` and `db push --dry-run --linked` must be captured.
+The latter must list only
+`20261210171711_restore_v11_account_deletion_cleanup.sql`. Do not pass
+`--include-all`, `--include-roles`, `--include-seed`, or `--yes`; do not run a
+non-dry push. The December 16 connected catalog evidence is fresh for review,
+but it does not replace an execution-window preflight or authorize a write.
 
 PR #64 established the isolated repository-controlled migration rehearsal through V12. The harness covers absent, compatible, and incompatible V9 drift states and fails closed on incompatible state.
 
@@ -290,4 +318,4 @@ This record is deliberately incomplete and confers no authority:
 | Recovery artifact | October 14 encrypted logical backup; certification expires `2026-10-21T11:14:05Z` |
 | Required approver | Founder or separately delegated release authority; name, decision, date, and scope required |
 
-Technical readiness is **BLOCKED — NOT READY FOR FOUNDER APPROVAL** because the recorded recovery artifact expired and the Issue #195 repair creates a pending-migration ordering conflict ahead of any V16 execution. Rebuild the evidence and resolve that sequencing hold before requesting any Production migration approval.
+Technical readiness is **BLOCKED — NOT READY FOR PRODUCTION MIGRATION APPROVAL**. The connected target/history/catalog evidence is fresh, but the recorded recovery artifact expired, the updated recovery harness has only passed its non-destructive self-test, the protected disposable-workdir dry run still requires exact-head CI, and the Production-linked dry run, operator, window, recovery owner, and founder approval are absent. Merge-only review does not clear any of those gates.

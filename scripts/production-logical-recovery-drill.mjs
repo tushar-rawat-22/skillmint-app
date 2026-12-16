@@ -31,14 +31,27 @@ const EXPECTED_MIGRATIONS = Object.freeze([
   "20260727000750",
   "20260727000800",
   "20260730000900",
+  "20260823001000",
+  "20260823001100",
+  "20260829001200",
+  "20260911001300",
+  "20260911001350",
+  "20260912001400",
 ]);
 const EXPECTED_PUBLIC_TABLES = Object.freeze([
+  "access_requests",
+  "account_personas",
   "active_resume_selections",
   "analytics_events",
   "beta_feedback",
+  "candidate_evidence_reviews",
+  "candidate_job_lifecycle",
   "career_snapshots",
   "job_matches",
+  "oauth_deletion_reauth_intents",
   "profiles",
+  "proof_briefs",
+  "recruiter_role_evidence_maps",
   "resume_analyses",
 ]);
 const BACKUP_FILES = Object.freeze([
@@ -313,6 +326,24 @@ async function localEvidence() {
       join pg_roles r on r.oid = p.proowner
       where n.nspname = 'public' and p.proname = 'rls_auto_enable'
     `);
+    const accountDeletionContract = await client.query(`
+      select p.prosecdef,
+             r.rolname as owner,
+             p.proconfig as configuration,
+             pg_catalog.pg_get_function_result(p.oid) as result_type,
+             pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') as anon_execute,
+             pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') as authenticated_execute,
+             pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE') as service_role_execute,
+             pg_catalog.strpos(pg_catalog.pg_get_functiondef(p.oid), 'candidate_job_lifecycle') > 0 as has_v14_lifecycle,
+             pg_catalog.strpos(pg_catalog.pg_get_functiondef(p.oid), 'recruiter_role_evidence_maps') > 0 as has_recruiter_maps,
+             pg_catalog.strpos(pg_catalog.pg_get_functiondef(p.oid), 'candidate_evidence_reviews') > 0 as has_candidate_reviews
+      from pg_catalog.pg_proc p
+      join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+      join pg_catalog.pg_roles r on r.oid = p.proowner
+      where n.nspname = 'public'
+        and p.proname = 'prepare_account_deletion'
+        and pg_catalog.pg_get_function_identity_arguments(p.oid) = 'target_user_id uuid'
+    `);
     const triggerContract = await client.query(`
       select evtname, evtevent, evtenabled,
              array_to_string(evttags, ',') as tags
@@ -331,6 +362,7 @@ async function localEvidence() {
       public_tables: tables.rows.map((row) => row.tablename),
       row_counts: rowCounts,
       function_contract: functionContract.rows,
+      account_deletion_contract: accountDeletionContract.rows,
       trigger_contract: triggerContract.rows,
       rls: rls.rows,
     };
@@ -368,6 +400,19 @@ async function restore(directoryArg) {
       /search_path=pg_catalog/,
       "restored_rls_auto_enable_search_path_mismatch",
     );
+    assert.deepEqual(restored.account_deletion_contract, [{
+      prosecdef: true,
+      owner: "postgres",
+      configuration: ["search_path=pg_catalog"],
+      result_type:
+        "TABLE(profiles_deleted integer, resume_analyses_deleted integer, job_matches_deleted integer, career_snapshots_deleted integer, beta_feedback_deleted integer, active_resume_selections_deleted integer, verified_absent boolean)",
+      anon_execute: false,
+      authenticated_execute: false,
+      service_role_execute: true,
+      has_v14_lifecycle: true,
+      has_recruiter_maps: false,
+      has_candidate_reviews: false,
+    }], "restored account-deletion contract mismatch");
     assert.equal(restored.trigger_contract.length, 1, "restored_ensure_rls_trigger_missing");
     assert.equal(restored.trigger_contract[0].evtevent, "ddl_command_end", "restored_event_trigger_event_mismatch");
     assert.equal(restored.trigger_contract[0].evtenabled, "O", "restored_event_trigger_disabled");
@@ -386,8 +431,9 @@ async function restore(directoryArg) {
 }
 
 function selfTest() {
-  assert.equal(EXPECTED_MIGRATIONS.at(-1), "20260730000900");
-  assert.equal(EXPECTED_PUBLIC_TABLES.length, 7);
+  assert.equal(EXPECTED_MIGRATIONS.at(-1), "20260912001400");
+  assert.equal(EXPECTED_MIGRATIONS.length, 16);
+  assert.equal(EXPECTED_PUBLIC_TABLES.length, 14);
   assert.throws(() => assertProductionUrl("not-a-database-url"), /database_url_invalid/);
   assert.throws(() => assertOutsideRepository(path.join(repoRoot(), "recovery-private")), /outside_repository/);
   const outside = path.join(os.tmpdir(), `skillmint-recovery-self-test-${process.pid}-${Date.now()}`);

@@ -9,7 +9,7 @@ This is the current operator path for deploying SkillMint. Historical rollout no
 - Supabase project `skillmint-beta` is the active Auth and data backend.
 - Public self-service account creation is **not launch-ready** while GitHub issue #130 remains open. Do not remove controlled-admission behavior or claim open signup until that gate is closed with Production evidence.
 - `/support`, `/privacy`, authentication and recovery surfaces are production-facing and must remain usable even while signup is controlled.
-- The October 15 V16 database preflight and isolated restore are technically ready for a separate founder decision. V16 remains unapplied and unauthorized; use the exact evidence, expiry, runbook, abort criteria, and unsigned authorization record in [Production Schema Rollout Authority](PRODUCTION_SCHEMA_ROLLOUT.md).
+- Production migration history is verified through V15. V16 and the Issue #195 repair remain unapplied and unauthorized; the repair sorts after V16, so ordinary apply-all is forbidden. The prior recovery artifact expired. Use the disposable-workdir, recovery, abort, and unsigned authorization gates in [Production Schema Rollout Authority](PRODUCTION_SCHEMA_ROLLOUT.md).
 - A READY deployment is necessary but not sufficient. Release acceptance requires exact-head checks plus affected-route Production verification.
 
 ## Environment contract
@@ -116,4 +116,4 @@ For V16, the tested logical database path has an approximately 0.41-second local
 
 ## Current launch blocker
 
-The controlling public self-service gate is GitHub issue #130. Until it is closed with evidence, SkillMint may remain publicly viewable but signup must stay controlled and visitor-facing copy must explain the safe next step truthfully.
+The controlling public self-service gate is GitHub issue #130. It still needs a founder-controlled real recovery sender/mailbox journey and controlled human acceptance; synthetic email tests do not close it. Issue #195 separately blocks trustworthy Production account deletion until its repair is merged and later applied under a distinct approved procedure. Issue #184 separately blocks paid commercial launch until a zero-cash provider/plan is approved and proven compatible. Until those gates close with evidence, SkillMint may remain publicly viewable but signup must stay controlled and visitor-facing copy must explain the safe next step truthfully.
