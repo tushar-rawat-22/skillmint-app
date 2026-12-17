@@ -14,11 +14,13 @@ self-signup is disabled, Request Access does not create an account, and the
 authenticated Candidate and Recruiter workspaces are available only to
 admitted accounts.
 
-Release status as of December 16, 2026: Production database history is verified
+Release status as of December 17, 2026: PR #201 is merged and its application
+commit is deployed, but Production database history remains verified only
 through V15. V16 and the Issue #195 account-deletion repair remain unapplied and
-unauthorized; PR #201 is review-branch work, not shipped behavior. Public signup
-remains controlled under issue #130, and paid commercial launch remains blocked
-on the zero-cash hosting decision in issue #184.
+unauthorized, so Issue #195 stays open and Production account deletion remains a
+launch blocker. Public signup remains controlled under issue #130, and paid
+commercial launch remains blocked on the zero-cash hosting decision in issue
+#184.
 
 ## Why I built it
 
