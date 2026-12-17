@@ -1,6 +1,16 @@
 # SkillMint Project Status
 
-**Last updated:** October 28, 2026 (dated commercial-hosting addendum; historical engineering checkpoints below retained)
+**Last updated:** December 16, 2026 (current release-truth addendum; historical engineering checkpoints below retained)
+
+**December 10 release truth:** Canonical GitHub `main` is `adf6a8f1e026f827d2cf9bc2075b3ccef24f5fa0`, the merge commit for PR #200. The exact-head `CI` and `Public OAuth contract` push workflows passed, and GitHub reports a successful Vercel deployment status for that SHA. This is repository and deployment-status evidence, not a fresh authenticated Production journey or provider-health claim. PR #197 remains an unmerged draft based on `833f905`; its November wording is historical and is not current authority.
+
+**Issue #195 account-deletion blocker:** Isolated regression-first engineering now prepares CLI-generated forward migration `20261210171711_restore_v11_account_deletion_cleanup.sql`, SHA-256 `ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74`. It restores only the V11 recruiter role-map and candidate-review cleanup and `verified_absent` branches omitted by V14, while preserving V14 lifecycle cleanup, the frozen return signature, owner, safe search path, grants, HTTP contract, Auth ordering, and owner isolation. Production migration remains unapplied, no real data or identity was deleted, and the confirmed Production function-coverage defect remains a launch blocker.
+
+V16 remains pending and unauthorized. Because the CLI-generated Issue #195 migration sorts after V16, any ordinary remote apply-all operation would include V16 and is forbidden. A future repair rollout needs explicit founder approval plus a separately reviewed one-migration operator procedure whose dry run proves V16 is excluded, along with a named operator, maintenance window, fresh read-only target/history preflight, current recovery evidence, and exact postflight catalog and behavior checks. Merge or application deployment alone does not apply this migration or clear Issue #195.
+
+**December 16 reconciliation:** PR #201 remains an unmerged draft. Fresh read-only Supabase evidence reconfirmed `skillmint-beta` healthy, exact migration history through V15, both V16 and the Issue #195 repair absent, and the installed V14 function's correct owner/signature/search path/service-role ACL together with the recruiter cleanup omission. The branch now contains a manifest-driven disposable-workdir rehearsal that excludes V16 and an updated V1–V15 recovery harness. Production-linked dry run, fresh encrypted capture/isolated restore, named operator/window/recovery owner, and founder migration approval remain absent.
+
+The connected Resend account still has no sending domain, so issue #130's real recovery-delivery gate remains open. The connected Vercel team remains on Hobby, whose current terms restrict it to personal/non-commercial use, so issue #184 still requires an approved zero-cash commercial hosting decision. Public signup and paid commercial launch remain blocked.
 
 **Version 2 transition baseline:** `783e1837028b92cf1edbf29f4699acdaa50df9f8`
 

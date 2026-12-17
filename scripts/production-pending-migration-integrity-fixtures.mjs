@@ -72,6 +72,13 @@ const pending = [
     sha256: "99166341fa448a69fdc4a13e03610a724e38eaeb3313e089828e5487d3a39d12",
     rollout_classification: "pending_proof_brief_share_expiry",
   },
+  {
+    version: "20261210171711",
+    source_path: "supabase/schema_v14_1_account_deletion_recruiter_cleanup.sql",
+    migration_path: "supabase/migrations/20261210171711_restore_v11_account_deletion_cleanup.sql",
+    sha256: "ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74",
+    rollout_classification: "pending_account_deletion_recruiter_cleanup",
+  },
 ];
 
 for (const contract of applied) {
@@ -111,5 +118,10 @@ const v16Sql = text(pending[0].migration_path);
 assert.match(v16Sql, /share_created_at\s*> pg_catalog\.statement_timestamp\(\) - interval '14 days'/i, "public Proof Brief lookup must enforce the finite share lifetime");
 assert.match(v16Sql, /selected_share_created_at[\s\S]*<= pg_catalog\.clock_timestamp\(\) - interval '14 days'/i, "review submission must recheck wall-clock expiry inside the transaction");
 assert.match(v16Sql, /for update of proof_briefs/i, "review submission must retain the Proof Brief row lock");
+
+const deletionRepairSql = text(pending[1].migration_path);
+assert.match(deletionRepairSql, /delete from public\.recruiter_role_evidence_maps where user_id = target_user_id;/i, "deletion repair must restore recruiter-map cleanup");
+assert.match(deletionRepairSql, /delete from public\.candidate_evidence_reviews where user_id = target_user_id;/i, "deletion repair must restore candidate-review cleanup");
+assert.match(deletionRepairSql, /grant execute on function public\.prepare_account_deletion\(uuid\)[^;]+to service_role/i, "deletion repair must remain service-role-only");
 
 console.log(`PASS production migration integrity fixtures (${applied.length} applied, ${pending.length} pending)`);
