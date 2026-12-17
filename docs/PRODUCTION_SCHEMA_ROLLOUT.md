@@ -188,7 +188,7 @@ This backup certification expires at `2026-10-21T11:14:05Z`. If V16 is not separ
 | Public table ACLs | Direct and effective RLS/column/function privilege probes | **PASSED**; no anonymous table access or authenticated write path to the four new tables |
 | `public.rls_auto_enable()` | Present; owner `postgres`; `SECURITY DEFINER`; `search_path=pg_catalog` | **PASSED** |
 | Event trigger | `ensure_rls`, enabled on `ddl_command_end` for `CREATE TABLE`, `CREATE TABLE AS`, `SELECT INTO` | **PASSED** |
-| Isolated migration rehearsal | Repository evidence records the prior V1–V16 rehearsal; PR #201 adds exact-head replay and account-deletion regression coverage for the eighteenth migration | **PR CHECK REQUIRED**; separate Production approval and a V16-excluding operator procedure are still required |
+| Isolated migration rehearsal | Merged PR #201 passed exact-head replay and account-deletion regression coverage for the eighteenth repository migration | **MERGED ENGINEERING EVIDENCE ONLY**; separate Production approval and a V16-excluding operator procedure are still required |
 | Lock/timing rehearsal | Bounded lock failure/recovery passed; real-host representative V10→V12 completed in 2.66s | **PASSED**; Production statements ran under the reviewed lock and statement limits |
 | Backups/recovery | The October 14 logical backup was checksum-verified and restored into isolated PostgreSQL 17.11 on October 15 | **EXPIRED**; fresh recovery evidence is required before either pending migration; full-service/provider restore remains unproved |
 | Persona authority | Authenticated persona writes absent; service assignment preserved; identity immutable | **PASSED** |
