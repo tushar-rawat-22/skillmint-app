@@ -1,6 +1,8 @@
 # SkillMint Project Status
 
-**Last updated:** December 17, 2026 (current release-truth addendum; historical engineering checkpoints below retained)
+**Last updated:** December 19, 2026 (current release-truth and dependency-security addenda; historical engineering checkpoints below retained)
+
+**December 19 dependency security reconciliation:** `package-lock.json` pins every resolved semver 6.x and 7.x copy to the patched `6.3.2` and `7.8.6` releases for [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6). The frozen Phase 1A inventory remains fail-closed: it pins the exact lockfile SHA-256 `f05f373156b355d8431a36badc8a3156ffbe47c253d5afb4c14267129751fe4f` and independently asserts every resolved semver version. This dependency-only repair changes no package manifest, application source, schema, migration, hosted data, or provider configuration.
 
 **December 17 release truth:** PR #201 was squash-merged through protected `main` at `f64a23d32dfc166e3f7c2e2478d985ea20166162`. The exact-main CI, OAuth, and CodeQL workflows passed, Vercel Production reached `READY` from that exact SHA, and a fresh read-only hosted migration inventory remained exactly V1–V15. Neither V16 nor the Issue #195 repair was applied. Issue #195 remains open pending separately approved Production rollout and acceptance; application merge and deployment do not clear the account-deletion launch blocker.
 

@@ -60,7 +60,7 @@ const ACL_NORMALIZATION_SHA256 =
 const BASELINE_PACKAGE_LOCK_SHA256 =
   "e7223d454d346a5f5407a0989731ec7d76964be77c5f16f3bf654f0903441ae5";
 const SECURITY_PACKAGE_LOCK_SHA256 =
-  "1befeb7b7f7ed1d6b0224624d3546191c55b2741f7a4c4998fc86c8da96a77f9";
+  "f05f373156b355d8431a36badc8a3156ffbe47c253d5afb4c14267129751fe4f";
 
 const FROZEN_MIGRATIONS = [
   {
@@ -1822,6 +1822,22 @@ test("package metadata permits only authorized fixture scripts and audited lock 
   assert.equal(
     currentLock.packages["node_modules/typescript-eslint"].version,
     "8.75.0",
+  );
+  assert.equal(
+    currentLock.packages["node_modules/is-bun-module/node_modules/semver"]
+      .version,
+    "7.8.6",
+  );
+  assert.equal(
+    currentLock.packages[
+      "node_modules/@typescript-eslint/typescript-estree/node_modules/semver"
+    ].version,
+    "7.8.6",
+  );
+  assert.equal(currentLock.packages["node_modules/semver"].version, "6.3.2");
+  assert.equal(
+    currentLock.packages["node_modules/sharp/node_modules/semver"].version,
+    "7.8.6",
   );
   assert.equal(
     currentLock.packages[
