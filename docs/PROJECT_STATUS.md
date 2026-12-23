@@ -1,6 +1,30 @@
 # SkillMint Project Status
 
-**Last updated:** December 19, 2026 (current release-truth and dependency-security addenda; historical engineering checkpoints below retained)
+**Last updated:** December 23, 2026 (current recovery and dependency-security addenda; historical engineering checkpoints below retained)
+
+**December 23 Issue #195 recovery checkpoint (local and unmerged):** A
+separately authorized December 22 read-only capture used pinned Supabase CLI
+`2.109.1`, verified the exact Production target and V1–V15 history, confirmed
+V16 and the Issue #195 repair absent, and produced a checksum-verified encrypted
+logical artifact.
+
+The isolated restore identified and locally corrected
+provider-managed Auth column drift, restore-role default-privilege leakage, and
+the schema dump's omission of the global `ensure_rls` event trigger. Independent
+synthetic fixtures pass the corrected ownership, effective ACL, trigger,
+migration-history, and fail-closed contracts. During a separately authorized
+December 23 local-only window, the complete captured restore then passed from an
+independent read-only remount, including component checksums, catalog and
+migration-history reconciliation, ownership, effective function ACLs, event
+trigger ownership/tags, RLS, V14 lifecycle preservation, and the expected
+absence of the unapplied Issue #195 repair branches.
+
+The disposable restore was removed, the encrypted artifact and its three
+dedicated Issue #195 Keychain items were deleted before the private retention
+deadline, and no Production authentication or hosted operation occurred. Local
+recovery certification is therefore **PASS**. No Production migration is
+authorized, and Issue #195 remains a launch blocker pending the separately
+approved rollout and acceptance.
 
 **December 19 dependency security reconciliation:** `package-lock.json` pins every resolved semver 6.x and 7.x copy to the patched `6.3.2` and `7.8.6` releases for [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6). The frozen Phase 1A inventory remains fail-closed: it pins the exact lockfile SHA-256 `f05f373156b355d8431a36badc8a3156ffbe47c253d5afb4c14267129751fe4f` and independently asserts every resolved semver version. This dependency-only repair changes no package manifest, application source, schema, migration, hosted data, or provider configuration.
 

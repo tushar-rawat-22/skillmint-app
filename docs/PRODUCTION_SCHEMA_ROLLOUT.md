@@ -319,3 +319,101 @@ This record is deliberately incomplete and confers no authority:
 | Required approver | Founder or separately delegated release authority; name, decision, date, and scope required |
 
 Technical readiness is **BLOCKED — NOT READY FOR PRODUCTION MIGRATION APPROVAL**. The connected target/history/catalog evidence is fresh, but the recorded recovery artifact expired, the updated recovery harness has only passed its non-destructive self-test, the protected disposable-workdir dry run still requires exact-head CI, and the Production-linked dry run, operator, window, recovery owner, and founder approval are absent. Merge-only review does not clear any of those gates.
+
+## December 22–23 recovery checkpoint (unmerged)
+
+Local synthetic investigation proved that the interactive password path used by
+the native `security add-generic-password -w` command truncates input at 128
+bytes. That path is rejected for Issue #195.
+
+The reviewed local correction separates the passwordless database URL from the
+database password. The recovery harness accepts the password separately,
+passes only the passwordless URL in the pinned Supabase CLI argument vector,
+and supplies the password through `PGPASSWORD`; direct `pg` access likewise
+receives separate connection-string and password fields. Error redaction covers
+the separate password value. A local macOS Security-framework helper stores the
+password as a dedicated generic-password Keychain item from standard input,
+fails rather than overwriting an existing replacement, and performs exact
+read-back before reporting success. It does not use `-A`, `-T`, secret command
+arguments, or the rejected prompt path.
+
+The template validator accepts the current Dashboard placeholder
+`[YOUR-DATABASE-PASSWORD]` and the older `[YOUR-PASSWORD]` spelling. It does not
+hard-code a pooler cluster index: Supabase documents that the index can vary.
+It still requires an official shared-pooler hostname, the exact SkillMint
+project-reference username, Session mode port `5432`, database `/postgres`, and
+an approved placeholder. Template-only validation runs before any password
+prompt and reports only the failing component, never the supplied value.
+
+Synthetic evidence passed exact round trip above 128 bytes, reserved-character
+and Unicode preservation, incorrect-value rejection, duplicate rejection,
+empty-input rejection, process-argument inspection, and post-test Keychain
+absence. The founder then created and validated the password-only replacement
+interactively; no credential value entered chat, Git, process arguments, or
+repository files.
+
+During the separately authorized December 22 window, the pinned Supabase CLI
+`2.109.1` authenticated through the exact Session pooler target with certificate
+verification and captured a fresh owner-only logical backup inside AES-256
+encrypted local storage. Read-only before/after evidence matched exact
+Production history through V15 and fourteen expected `public` tables; V16 and
+the Issue #195 repair remained absent. Component checksums and an independent
+read-only image remount passed. No hosted write, linked dry run, migration, or
+identity deletion occurred.
+
+The isolated restore exposed three recovery-harness defects without mutating the
+captured files: the disposable Auth schema was older than two non-empty
+`auth.one_time_tokens` columns, running the schema as `supabase_admin` inherited
+unsafe default function grants, and the ordinary schema dump omitted the global
+`ensure_rls` event trigger. The local correction now:
+
+- adds only the exact nullable `expires_at timestamptz` and `link_token_hash
+  text` compatibility columns when absent and fails on any conflicting shape;
+- applies role settings as `supabase_admin` but creates restored objects as
+  `postgres`, preventing direct `anon` and `authenticated` function grants from
+  the restore role's defaults;
+- verifies service-role-only effective execution for
+  `prepare_account_deletion(target_user_id uuid)`; and
+- recreates `ensure_rls` only after validating the exact frozen function
+  contract, then transactionally assigns the trigger to `postgres` and returns
+  local `postgres` to non-superuser state; any failure rolls back the temporary
+  elevation. Restore-command failures expose only a fixed diagnostic label so a
+  rejected COPY field cannot enter terminal or CI output.
+
+Independent synthetic PostgreSQL and pinned local-Supabase fixtures reproduced
+the unsafe default-privilege path, proved the split-role correction, preserved a
+16-version migration-history fingerprint, verified trigger owner/tags and
+effective ACLs, and failed closed on a pre-existing trigger.
+
+During the separately authorized December 23 local-only window, repository
+retention policy permitted prospective reuse because neither a successful
+postflight nor cancellation had occurred; the new authorization did not waive a
+past deletion obligation. The image hash remained
+`93bc380073b258923ec161d399199a118a81f005a58efa33c6de695ccd7bebdb`.
+The corrected harness completed the isolated restore from a read-only mount and
+reported `SKILLMINT_PRODUCTION_RECOVERY_DRILL=PASS`. It reconciled the exact
+V1–V15 migration history, fourteen expected `public` tables, role ownership,
+default/effective privileges, the service-role-only account-deletion function,
+V14 lifecycle preservation, expected absence of the unapplied recruiter-map and
+candidate-review repair branches, `ensure_rls` owner/tags, and RLS on every
+restored public table. It also verified local `postgres` returned to
+non-superuser state. A second independent read-only remount verified the
+manifest and all five component checksums. The harness removed its disposable
+local stack and workdir.
+
+The encrypted artifact, empty mount directory, and all three dedicated Issue
+#195 Keychain items were deleted before the private December 24 00:00 IST
+retention deadline; absence checks passed. No Production credential was read,
+and no Production authentication, backup capture, linked dry run, migration,
+hosted write, or identity deletion occurred during the December 23 verification.
+Local recovery certification is **PASS**, but Issue #195 remains **NOT READY FOR
+PRODUCTION MIGRATION APPROVAL** until a separately authorized linked repair-only
+dry run, protected operator window, and rollout approval are recorded. This
+source and document change is local and unmerged.
+
+The schema dump still restores the captured `postgres` default function
+privileges after existing functions are created. Those defaults do not
+retroactively widen `prepare_account_deletion`, whose direct and effective ACLs
+are asserted exactly, but every future privileged function must continue to
+revoke `PUBLIC`, `anon`, and `authenticated` explicitly. The recovery harness
+does not normalize or silently redefine that broader Production contract.
