@@ -60,7 +60,7 @@ const ACL_NORMALIZATION_SHA256 =
 const BASELINE_PACKAGE_LOCK_SHA256 =
   "e7223d454d346a5f5407a0989731ec7d76964be77c5f16f3bf654f0903441ae5";
 const SECURITY_PACKAGE_LOCK_SHA256 =
-  "f05f373156b355d8431a36badc8a3156ffbe47c253d5afb4c14267129751fe4f";
+  "6aaed0c61d5401c4ec4b976d40456e5157b7f3a9c16c493bd20d215682f34ea7";
 
 const FROZEN_MIGRATIONS = [
   {
@@ -1648,6 +1648,7 @@ test("package metadata permits only authorized fixture scripts and audited lock 
   delete baselineWithoutScripts.scripts;
 
   assert.equal(currentPackage.dependencies.next, "16.4.5");
+  assert.equal(currentPackage.dependencies.mammoth, "^1.12.3");
   assert.equal(currentPackage.devDependencies["eslint-config-next"], "16.4.1");
   assert.equal(currentPackage.overrides["source-map-js"], "1.2.2");
   assert.equal(currentPackage.overrides["js-yaml"], "4.3.2");
@@ -1655,6 +1656,8 @@ test("package metadata permits only authorized fixture scripts and audited lock 
   const normalizedCurrentWithoutScripts = structuredClone(currentWithoutScripts);
   normalizedCurrentWithoutScripts.dependencies.next =
     baselineWithoutScripts.dependencies.next;
+  normalizedCurrentWithoutScripts.dependencies.mammoth =
+    baselineWithoutScripts.dependencies.mammoth;
   normalizedCurrentWithoutScripts.devDependencies["eslint-config-next"] =
     baselineWithoutScripts.devDependencies["eslint-config-next"];
   delete normalizedCurrentWithoutScripts.overrides["source-map-js"];
@@ -1817,7 +1820,7 @@ test("package metadata permits only authorized fixture scripts and audited lock 
     currentLock.packages["node_modules/source-map-js"].version,
     "1.2.2",
   );
-  assert.equal(currentLock.packages["node_modules/mammoth"].version, "1.12.0");
+  assert.equal(currentLock.packages["node_modules/mammoth"].version, "1.12.3");
   assert.equal(currentLock.packages["node_modules/cross-spawn"].version, "7.1.2");
   assert.equal(
     currentLock.packages["node_modules/typescript-eslint"].version,

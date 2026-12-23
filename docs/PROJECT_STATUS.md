@@ -2,6 +2,16 @@
 
 **Last updated:** December 23, 2026 (current recovery and dependency-security addenda; historical engineering checkpoints below retained)
 
+**December 23 dependency security reconciliation (unmerged):** The protected
+Issue #195 recovery PR exposed a new high-severity audit gate on canonical
+`main`: Mammoth.js versions through `1.12.2` are affected by
+`GHSA-fp33-4hh4-xjj5`. The branch carries Dependabot's exact `1.12.3` update as
+a separate attributed commit. `npm audit --omit=dev --audit-level=high` reports
+zero vulnerabilities, and the Phase 1A frozen inventory now pins the reviewed
+manifest range, resolved version, and lockfile SHA-256. This dependency change
+is unmerged and does not imply that the recovery harness or Issue #195 repair
+has shipped.
+
 **December 23 Issue #195 recovery checkpoint (local and unmerged):** A
 separately authorized December 22 read-only capture used pinned Supabase CLI
 `2.109.1`, verified the exact Production target and V1–V15 history, confirmed
