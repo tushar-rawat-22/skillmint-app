@@ -320,7 +320,7 @@ This record is deliberately incomplete and confers no authority:
 
 Technical readiness is **BLOCKED — NOT READY FOR PRODUCTION MIGRATION APPROVAL**. The connected target/history/catalog evidence is fresh, but the recorded recovery artifact expired, the updated recovery harness has only passed its non-destructive self-test, the protected disposable-workdir dry run still requires exact-head CI, and the Production-linked dry run, operator, window, recovery owner, and founder approval are absent. Merge-only review does not clear any of those gates.
 
-## December 22–23 recovery checkpoint (unmerged)
+## December 22–23 recovery checkpoint (PR #205 evidence)
 
 Local synthetic investigation proved that the interactive password path used by
 the native `security add-generic-password -w` command truncates input at 128
@@ -417,3 +417,43 @@ retroactively widen `prepare_account_deletion`, whose direct and effective ACLs
 are asserted exactly, but every future privileged function must continue to
 revoke `PUBLIC`, `anon`, and `authenticated` explicitly. The recovery harness
 does not normalize or silently redefine that broader Production contract.
+
+### December 24 dump-transport correction
+
+The December 24 review gate found a narrower defect at the actual dump
+subprocess. In pinned Supabase CLI `2.109.1`, `db dump` parses the supplied URL
+but its Docker-backed `pg_dump` environment contains only host, port, user,
+password, and database. It does not carry `sslmode`, `sslrootcert`, or a minimum
+TLS version into the container. This matches the affected behavior described by
+upstream CLI issues `#5872` and `#5873`; the harness never uses `--debug`, but
+avoiding that flag alone does not repair the dump subprocess.
+
+The corrected harness therefore keeps the reviewed CLI pin as the authoritative
+dump-script generator, sanitizes its generator environment, and executes that
+exact script through the matching PostgreSQL image pinned by digest
+`sha256:80d7b27c3e8d77cfa7226eee9508671796da214781ff15a35b3670d7ad5ee453`.
+The controlled subprocess receives the password only through its environment,
+mounts the one validated CA read-only, and forces libpq
+`sslmode=verify-full`, that exact root certificate, and TLS 1.2 minimum. The
+password is absent from the CLI generator, Docker argument vector, repository,
+and fixed failure diagnostics. The input validator rejects missing, duplicate,
+weaker, or extraneous connection parameters before capture.
+
+Disposable local certificates and PostgreSQL endpoints passed the actual
+containerized dump boundary: the correct CA and hostname succeeded; an
+untrusted CA, hostname mismatch, and a server limited to TLS 1.1 all failed.
+The non-network safety fixture also rejects `sslmode=require`. Protected Linux
+CI runs the same endpoint matrix before migration rehearsal. No Production
+credential, target, retained artifact, or hosted service participates in these
+tests.
+
+The next operator sequence remains deliberately split. First, a fresh dated
+founder authorization must permit read-only Production authentication and a new
+encrypted capture using this exact merged harness; the artifact must pass
+checksums, independent remount, isolated restore, catalog/ACL/RLS reconciliation,
+and a private retention decision. Only after that recovery gate passes may a
+separate authorization permit the manifest-generated linked dry run, which must
+list only `20261210171711_restore_v11_account_deletion_cleanup.sql` and must
+exclude V16. Actual repair execution then requires its own named window,
+operator, recovery owner, abort criteria, and founder approval. None of those
+Production steps was executed by this correction.

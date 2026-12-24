@@ -82,6 +82,9 @@ jobs:
           echo "$CLI_PREFIX/node_modules/.bin" >> "$GITHUB_PATH"
           test "$("$CLI_PREFIX/node_modules/.bin/supabase" --version)" = "2.109.1"
 
+      - name: Verify recovery dump transport rejects invalid TLS
+        run: node scripts/production-logical-recovery-drill.mjs --transport-test
+
       - name: Start isolated local Supabase
         run: supabase start
 

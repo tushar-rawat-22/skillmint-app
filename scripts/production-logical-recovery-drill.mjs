@@ -12,6 +12,8 @@ const { Client } = pg;
 
 const EXPECTED_PROJECT_REF = "iylxqtpnhgckdbomfvtz";
 const EXPECTED_CLI_VERSION = "2.109.1";
+const DUMP_IMAGE = "public.ecr.aws/supabase/postgres@sha256:80d7b27c3e8d77cfa7226eee9508671796da214781ff15a35b3670d7ad5ee453";
+const CONTAINER_ROOT_CA = "/tmp/skillmint-production-root-ca.pem";
 const SESSION_POOLER_HOST = /^(?:aws|gcp|azure)-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/;
 const RESTORE_CONFIRMATION = "YES_RESTORE_SKILLMINT_BACKUP_TO_ISOLATED_LOCAL_DB";
 const LOCAL_DATABASE = Object.freeze({
@@ -152,6 +154,28 @@ function assertProductionConnection(raw, password) {
   if (parsed.password || parsed.searchParams.has("password")) {
     fail("production_database_url_must_not_contain_password");
   }
+  const allowedParameters = new Set(["sslmode", "sslrootcert"]);
+  for (const key of parsed.searchParams.keys()) {
+    if (!allowedParameters.has(key)) fail(`production_database_url_parameter_not_allowed:${key}`);
+  }
+  if (parsed.searchParams.getAll("sslmode").length !== 1
+      || parsed.searchParams.get("sslmode") !== "verify-full") {
+    fail("production_database_sslmode_must_be_verify_full");
+  }
+  if (parsed.searchParams.getAll("sslrootcert").length !== 1) {
+    fail("production_database_sslrootcert_must_be_unique");
+  }
+  const sslRootCert = parsed.searchParams.get("sslrootcert");
+  if (!sslRootCert || !path.isAbsolute(sslRootCert)) {
+    fail("production_database_sslrootcert_must_be_absolute");
+  }
+  if (/[,\r\n\0]/.test(sslRootCert)) {
+    fail("production_database_sslrootcert_contains_unsafe_character");
+  }
+  const rootCertStat = fs.lstatSync(sslRootCert);
+  if (!rootCertStat.isFile() || rootCertStat.isSymbolicLink()) {
+    fail("production_database_sslrootcert_must_be_regular_file");
+  }
   return { connectionString: raw, password };
 }
 
@@ -226,42 +250,85 @@ function assertExpectedSource(evidence) {
 }
 
 function dumpTransport(connectionString, password) {
-  const common = ["db", "dump", "--db-url", connectionString];
-  const childEnv = { ...process.env, PGPASSWORD: password };
+  const parsed = new URL(connectionString);
+  const sslRootCert = parsed.searchParams.get("sslrootcert");
+  const generatorEnv = { ...process.env };
+  delete generatorEnv.PGPASSWORD;
+  delete generatorEnv.SKILLMINT_PRODUCTION_DB_PASSWORD;
+  const childEnv = {
+    ...generatorEnv,
+    PGPASSWORD: password,
+    PGSSLMODE: "verify-full",
+    PGSSLROOTCERT: CONTAINER_ROOT_CA,
+    PGSSLMINPROTOCOLVERSION: "TLSv1.2",
+  };
   delete childEnv.SKILLMINT_PRODUCTION_DB_PASSWORD;
   return {
-    common,
-    options: {
-      env: childEnv,
-      redact: [connectionString, password],
-    },
+    generatorEnv,
+    childEnv,
+    sslRootCert,
+    dockerPrefix: [
+      "run", "--rm", "--network", "host",
+      "--add-host", "host.docker.internal:host-gateway",
+      "--mount", `type=bind,src=${sslRootCert},dst=${CONTAINER_ROOT_CA},readonly`,
+      "--env", "PGPASSWORD",
+      "--env", "PGSSLMODE",
+      "--env", "PGSSLROOTCERT",
+      "--env", "PGSSLMINPROTOCOLVERSION",
+      DUMP_IMAGE,
+    ],
   };
 }
 
+function generatedDumpScript(connectionString, flags, generatorEnv) {
+  const result = run("supabase", ["db", "dump", "--db-url", connectionString, "--dry-run", ...flags], {
+    env: generatorEnv,
+    redact: [connectionString],
+  });
+  const marker = 'export PGPASSWORD=""';
+  assert.equal(result.stdout.split(marker).length, 2, "unexpected_cli_dump_password_export");
+  assert.ok(!result.stdout.includes("PGSSLMODE"), "unexpected_cli_dump_tls_export");
+  return result.stdout.replace(marker, [
+    'export PGPASSWORD="$PGPASSWORD"',
+    'export PGSSLMODE="$PGSSLMODE"',
+    'export PGSSLROOTCERT="$PGSSLROOTCERT"',
+    'export PGSSLMINPROTOCOLVERSION="$PGSSLMINPROTOCOLVERSION"',
+  ].join("\n"));
+}
+
+function secureDumpFile(connectionString, password, filePath, flags) {
+  const transport = dumpTransport(connectionString, password);
+  const script = generatedDumpScript(connectionString, flags, transport.generatorEnv);
+  const output = fs.openSync(filePath, "wx", 0o600);
+  let succeeded = false;
+  try {
+    const result = spawnSync("docker", [...transport.dockerPrefix, "bash", "-c", script, "--"], {
+      env: transport.childEnv,
+      stdio: ["ignore", output, "pipe"],
+      timeout: 180000,
+    });
+    succeeded = !result.error && result.status === 0;
+  } finally {
+    fs.closeSync(output);
+  }
+  if (!succeeded) {
+    fs.rmSync(filePath, { force: true });
+    fail("secure_pg_dump_subprocess_failed");
+  }
+}
+
 function dump(connectionString, password, directory) {
-  const { common, options } = dumpTransport(connectionString, password);
-  run("supabase", [...common, "-f", path.join(directory, "roles.sql"), "--role-only"], options);
-  run("supabase", [...common, "-f", path.join(directory, "schema.sql")], options);
-  run("supabase", [
-    ...common,
-    "-f", path.join(directory, "data.sql"),
-    "--use-copy",
-    "--data-only",
-    "-x", "storage.buckets_vectors",
-    "-x", "storage.vector_indexes",
-  ], options);
-  run("supabase", [
-    ...common,
-    "-f", path.join(directory, "history_schema.sql"),
+  secureDumpFile(connectionString, password, path.join(directory, "roles.sql"), ["--role-only"]);
+  secureDumpFile(connectionString, password, path.join(directory, "schema.sql"), []);
+  secureDumpFile(connectionString, password, path.join(directory, "data.sql"), [
+    "--use-copy", "--data-only", "-x", "storage.buckets_vectors", "-x", "storage.vector_indexes",
+  ]);
+  secureDumpFile(connectionString, password, path.join(directory, "history_schema.sql"), [
     "--schema", "supabase_migrations",
-  ], options);
-  run("supabase", [
-    ...common,
-    "-f", path.join(directory, "history_data.sql"),
-    "--use-copy",
-    "--data-only",
-    "--schema", "supabase_migrations",
-  ], options);
+  ]);
+  secureDumpFile(connectionString, password, path.join(directory, "history_data.sql"), [
+    "--use-copy", "--data-only", "--schema", "supabase_migrations",
+  ]);
   for (const name of BACKUP_FILES) fs.chmodSync(path.join(directory, name), 0o600);
 }
 
@@ -624,7 +691,7 @@ function selfTest() {
     /must_not_contain_password/,
   );
   const syntheticConnection = assertProductionConnection(
-    `postgresql://postgres.${EXPECTED_PROJECT_REF}@aws-0-synthetic.pooler.supabase.com:5432/postgres?sslmode=verify-full`,
+    `postgresql://postgres.${EXPECTED_PROJECT_REF}@aws-0-synthetic.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(import.meta.filename)}`,
     "synthetic-password-over-128-bytes-is-transported-separately-".repeat(3),
   );
   assert.equal(new URL(syntheticConnection.connectionString).password, "");
@@ -633,12 +700,30 @@ function selfTest() {
     syntheticConnection.connectionString,
     syntheticConnection.password,
   );
-  assert.ok(!syntheticTransport.common.join("\0").includes(syntheticConnection.password));
-  assert.equal(syntheticTransport.options.env.PGPASSWORD, syntheticConnection.password);
-  assert.equal(syntheticTransport.options.env.SKILLMINT_PRODUCTION_DB_PASSWORD, undefined);
+  assert.ok(!syntheticTransport.dockerPrefix.join("\0").includes(syntheticConnection.password));
+  assert.equal(syntheticTransport.childEnv.PGPASSWORD, syntheticConnection.password);
+  assert.equal(syntheticTransport.childEnv.PGSSLMODE, "verify-full");
+  assert.equal(syntheticTransport.childEnv.PGSSLROOTCERT, CONTAINER_ROOT_CA);
+  assert.equal(syntheticTransport.childEnv.PGSSLMINPROTOCOLVERSION, "TLSv1.2");
+  assert.equal(syntheticTransport.childEnv.SKILLMINT_PRODUCTION_DB_PASSWORD, undefined);
+  assert.equal(syntheticTransport.generatorEnv.PGPASSWORD, undefined);
+  assert.equal(syntheticTransport.generatorEnv.SKILLMINT_PRODUCTION_DB_PASSWORD, undefined);
+  assert.throws(
+    () => assertProductionConnection(
+      `postgresql://postgres.${EXPECTED_PROJECT_REF}@aws-0-synthetic.pooler.supabase.com:5432/postgres?sslmode=require&sslrootcert=${encodeURIComponent(import.meta.filename)}`,
+      "synthetic-password",
+    ),
+    /sslmode_must_be_verify_full/,
+  );
+  assert.throws(
+    () => assertProductionConnection(
+      `postgresql://postgres.${EXPECTED_PROJECT_REF}@aws-0-synthetic.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(import.meta.filename)}&sslmode=verify-full`,
+      "synthetic-password",
+    ),
+    /sslmode_must_be_verify_full/,
+  );
   const syntheticConfig = postgresClientConfig({
     ...syntheticConnection,
-    connectionString: `${syntheticConnection.connectionString}&sslrootcert=${encodeURIComponent(import.meta.filename)}`,
   });
   assert.equal(typeof syntheticConfig.password, "string");
   assert.equal(syntheticConfig.password, syntheticConnection.password);
@@ -677,13 +762,136 @@ function selfTest() {
   process.stdout.write("PRODUCTION_LOGICAL_RECOVERY_DRILL_SELF_TEST=PASS\n");
 }
 
+function waitForPostgres(container) {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    const ready = spawnSync("docker", ["exec", container, "pg_isready", "-U", "postgres"], {
+      stdio: "ignore",
+    });
+    if (ready.status === 0) return;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+  }
+  const logs = spawnSync("docker", ["logs", container], { encoding: "utf8" });
+  fail(`synthetic_tls_postgres_not_ready:${String(logs.stderr || logs.stdout).trim().slice(-800)}`);
+}
+
+function startSyntheticPostgres(name, fixtureDirectory, protocolFlags = []) {
+  const startup = [
+    "cp /fixture/server.crt /tmp/server.crt",
+    "cp /fixture/server.key /tmp/server.key",
+    "chown postgres:postgres /tmp/server.crt /tmp/server.key",
+    "chmod 600 /tmp/server.key",
+  ].join(" && ") + " && exec /usr/local/bin/docker-entrypoint.sh postgres"
+    + " -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key"
+    + protocolFlags.map((flag) => ` -c ${flag}`).join("");
+  const result = run("docker", [
+    "run", "--detach", "--name", name,
+    "--env", "POSTGRES_PASSWORD",
+    "--publish", "127.0.0.1::5432",
+    "--mount", `type=bind,src=${fixtureDirectory},dst=/fixture,readonly`,
+    "--entrypoint", "sh", "postgres:17-alpine", "-c", startup,
+  ], {
+    env: { ...process.env, POSTGRES_PASSWORD: "synthetic-only-password" },
+    errorLabel: "synthetic_tls_postgres_start_failed",
+  });
+  assert.match(result.stdout.trim(), /^[a-f0-9]{64}$/);
+  waitForPostgres(name);
+  const portOutput = run("docker", ["port", name, "5432/tcp"]).stdout.trim();
+  const match = portOutput.match(/:(\d+)$/);
+  assert.ok(match, "synthetic_tls_postgres_port_missing");
+  return match[1];
+}
+
+function transportTest() {
+  assertPinnedCli();
+  run("docker", ["version"], { errorLabel: "docker_unavailable" });
+  const fixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "skillmint-tls-transport-"));
+  fs.chmodSync(fixtureDirectory, 0o700);
+  const strongContainer = `skillmint-tls-strong-${process.pid}-${Date.now()}`;
+  const weakContainer = `skillmint-tls-weak-${process.pid}-${Date.now()}`;
+  try {
+    run("openssl", [
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+      "-keyout", path.join(fixtureDirectory, "ca.key"),
+      "-out", path.join(fixtureDirectory, "ca.crt"),
+      "-subj", "/CN=SkillMint synthetic transport CA", "-days", "1",
+    ], { errorLabel: "synthetic_ca_generation_failed" });
+    run("openssl", [
+      "req", "-newkey", "rsa:2048", "-nodes",
+      "-keyout", path.join(fixtureDirectory, "server.key"),
+      "-out", path.join(fixtureDirectory, "server.csr"),
+      "-subj", "/CN=host.docker.internal",
+    ], { errorLabel: "synthetic_server_key_generation_failed" });
+    fs.writeFileSync(
+      path.join(fixtureDirectory, "server.ext"),
+      "subjectAltName=DNS:host.docker.internal\nextendedKeyUsage=serverAuth\n",
+      { mode: 0o600 },
+    );
+    run("openssl", [
+      "x509", "-req", "-in", path.join(fixtureDirectory, "server.csr"),
+      "-CA", path.join(fixtureDirectory, "ca.crt"),
+      "-CAkey", path.join(fixtureDirectory, "ca.key"), "-CAcreateserial",
+      "-out", path.join(fixtureDirectory, "server.crt"),
+      "-days", "1", "-extfile", path.join(fixtureDirectory, "server.ext"),
+    ], { errorLabel: "synthetic_server_certificate_signing_failed" });
+    run("openssl", [
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+      "-keyout", path.join(fixtureDirectory, "wrong-ca.key"),
+      "-out", path.join(fixtureDirectory, "wrong-ca.crt"),
+      "-subj", "/CN=Wrong synthetic CA", "-days", "1",
+    ], { errorLabel: "synthetic_wrong_ca_generation_failed" });
+
+    const strongPort = startSyntheticPostgres(strongContainer, fixtureDirectory);
+    const connection = (host, port, ca) =>
+      `postgresql://postgres@${host}:${port}/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(ca)}`;
+    const strongUrl = connection("host.docker.internal", strongPort, path.join(fixtureDirectory, "ca.crt"));
+    secureDumpFile(strongUrl, "synthetic-only-password", path.join(fixtureDirectory, "valid.sql"), ["--schema", "public"]);
+    assert.ok(fs.statSync(path.join(fixtureDirectory, "valid.sql")).size > 0, "valid_tls_dump_empty");
+    assert.throws(
+      () => secureDumpFile(
+        connection("host.docker.internal", strongPort, path.join(fixtureDirectory, "wrong-ca.crt")),
+        "synthetic-only-password",
+        path.join(fixtureDirectory, "wrong-ca.sql"),
+        ["--schema", "public"],
+      ),
+      /secure_pg_dump_subprocess_failed/,
+    );
+    assert.throws(
+      () => secureDumpFile(
+        connection("127.0.0.1", strongPort, path.join(fixtureDirectory, "ca.crt")),
+        "synthetic-only-password",
+        path.join(fixtureDirectory, "wrong-host.sql"),
+        ["--schema", "public"],
+      ),
+      /secure_pg_dump_subprocess_failed/,
+    );
+
+    const weakPort = startSyntheticPostgres(weakContainer, fixtureDirectory, [
+      "ssl_min_protocol_version=TLSv1", "ssl_max_protocol_version=TLSv1.1",
+    ]);
+    assert.throws(
+      () => secureDumpFile(
+        connection("host.docker.internal", weakPort, path.join(fixtureDirectory, "ca.crt")),
+        "synthetic-only-password",
+        path.join(fixtureDirectory, "weak-tls.sql"),
+        ["--schema", "public"],
+      ),
+      /secure_pg_dump_subprocess_failed/,
+    );
+    process.stdout.write("PRODUCTION_LOGICAL_RECOVERY_TRANSPORT_TEST=PASS\n");
+  } finally {
+    spawnSync("docker", ["rm", "--force", strongContainer, weakContainer], { stdio: "ignore" });
+    fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const [mode, directory] = process.argv.slice(2);
   if (mode === "--self-test") return selfTest();
+  if (mode === "--transport-test") return transportTest();
   if (mode === "--capture" && directory) return capture(directory);
   if (mode === "--restore" && directory) return restore(directory);
   fail(
-    "usage: node scripts/production-logical-recovery-drill.mjs --self-test | --capture /absolute/private/dir | --restore /absolute/private/dir",
+    "usage: node scripts/production-logical-recovery-drill.mjs --self-test | --transport-test | --capture /absolute/private/dir | --restore /absolute/private/dir",
   );
 }
 
