@@ -1,6 +1,54 @@
 # SkillMint Project Status
 
-**Last updated:** December 19, 2026 (current release-truth and dependency-security addenda; historical engineering checkpoints below retained)
+**Last updated:** December 24, 2026 (current recovery-transport and dependency-security addenda; historical engineering checkpoints below retained)
+
+**December 24 recovery-transport correction (PR #205):** Review of pinned
+Supabase CLI `2.109.1` confirmed that its containerized `pg_dump` boundary does
+not forward URL TLS parameters, the trusted root, or a minimum protocol. The
+Issue #195 harness now fails closed on anything other than one `sslmode=verify-full`
+and one absolute regular-file `sslrootcert`, uses CLI `2.109.1` only to generate
+the exact dump scripts, and executes those scripts in the CLI-matched
+digest-pinned PostgreSQL image with certificate and hostname verification plus
+TLS 1.2 minimum enforced at `pg_dump` itself.
+
+Disposable TLS endpoints prove a valid chain succeeds while a wrong CA,
+hostname mismatch, and TLS 1.1-only server fail. Protected CI repeats that
+endpoint matrix. This is repository and synthetic evidence; it neither
+recreates the disposed recovery artifact nor authorizes Production
+authentication, capture, linked dry run, or migration.
+
+**December 23 dependency security reconciliation (PR #205):** The protected
+Issue #195 recovery PR exposed a new high-severity audit gate on canonical
+`main`: Mammoth.js versions through `1.12.2` are affected by
+`GHSA-fp33-4hh4-xjj5`. The branch carries Dependabot's exact `1.12.3` update as
+a separate attributed commit. `npm audit --omit=dev --audit-level=high` reports
+zero vulnerabilities, and the Phase 1A frozen inventory now pins the reviewed
+manifest range, resolved version, and lockfile SHA-256. This dependency change
+does not imply that the Issue #195 repair has been applied to Production.
+
+**December 23 Issue #195 recovery checkpoint (PR #205 evidence):** A
+separately authorized December 22 read-only capture used pinned Supabase CLI
+`2.109.1`, verified the exact Production target and V1–V15 history, confirmed
+V16 and the Issue #195 repair absent, and produced a checksum-verified encrypted
+logical artifact.
+
+The isolated restore identified and locally corrected
+provider-managed Auth column drift, restore-role default-privilege leakage, and
+the schema dump's omission of the global `ensure_rls` event trigger. Independent
+synthetic fixtures pass the corrected ownership, effective ACL, trigger,
+migration-history, and fail-closed contracts. During a separately authorized
+December 23 local-only window, the complete captured restore then passed from an
+independent read-only remount, including component checksums, catalog and
+migration-history reconciliation, ownership, effective function ACLs, event
+trigger ownership/tags, RLS, V14 lifecycle preservation, and the expected
+absence of the unapplied Issue #195 repair branches.
+
+The disposable restore was removed, the encrypted artifact and its three
+dedicated Issue #195 Keychain items were deleted before the private retention
+deadline, and no Production authentication or hosted operation occurred. Local
+recovery certification is therefore **PASS**. No Production migration is
+authorized, and Issue #195 remains a launch blocker pending the separately
+approved rollout and acceptance.
 
 **December 19 dependency security reconciliation:** `package-lock.json` pins every resolved semver 6.x and 7.x copy to the patched `6.3.2` and `7.8.6` releases for [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6). The frozen Phase 1A inventory remains fail-closed: it pins the exact lockfile SHA-256 `f05f373156b355d8431a36badc8a3156ffbe47c253d5afb4c14267129751fe4f` and independently asserts every resolved semver version. This dependency-only repair changes no package manifest, application source, schema, migration, hosted data, or provider configuration.
 

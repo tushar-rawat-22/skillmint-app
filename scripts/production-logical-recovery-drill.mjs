@@ -12,6 +12,9 @@ const { Client } = pg;
 
 const EXPECTED_PROJECT_REF = "iylxqtpnhgckdbomfvtz";
 const EXPECTED_CLI_VERSION = "2.109.1";
+const DUMP_IMAGE = "public.ecr.aws/supabase/postgres@sha256:80d7b27c3e8d77cfa7226eee9508671796da214781ff15a35b3670d7ad5ee453";
+const CONTAINER_ROOT_CA = "/tmp/skillmint-production-root-ca.pem";
+const SESSION_POOLER_HOST = /^(?:aws|gcp|azure)-[0-9]+-[a-z0-9-]+\.pooler\.supabase\.com$/;
 const RESTORE_CONFIRMATION = "YES_RESTORE_SKILLMINT_BACKUP_TO_ISOLATED_LOCAL_DB";
 const LOCAL_DATABASE = Object.freeze({
   host: "127.0.0.1",
@@ -81,12 +84,14 @@ function run(command, args, options = {}) {
     cwd: options.cwd ?? process.cwd(),
     encoding: "utf8",
     env: options.env ?? process.env,
-    stdio: options.stdio ?? ["ignore", "pipe", "pipe"],
+    input: options.input,
+    stdio: options.stdio ?? [options.input === undefined ? "ignore" : "pipe", "pipe", "pipe"],
     timeout: options.timeout ?? 180000,
   });
   const redactions = options.redact ?? [];
   if (result.error) fail(`${command}_unavailable:${redact(result.error.message, redactions)}`);
   if (result.status !== 0) {
+    if (options.errorLabel) fail(`${command}_failed:${options.errorLabel}`);
     const detail = redact(result.stderr || result.stdout || "command failed", redactions).trim();
     fail(`${command}_failed:${detail.slice(0, 1200)}`);
   }
@@ -119,12 +124,14 @@ function ensurePrivateDirectory(candidate, { create = false } = {}) {
   if (create) fs.mkdirSync(resolved, { recursive: true, mode: 0o700 });
   const stat = fs.statSync(resolved);
   if (!stat.isDirectory()) fail("backup_path_is_not_directory");
-  fs.chmodSync(resolved, 0o700);
+  if (create) fs.chmodSync(resolved, 0o700);
+  if ((stat.mode & 0o077) !== 0) fail("backup_directory_permissions_must_be_owner_only");
   return resolved;
 }
 
-function assertProductionUrl(raw) {
+function assertProductionConnection(raw, password) {
   if (!raw) fail("SKILLMINT_PRODUCTION_DB_URL_is_required");
+  if (!password) fail("SKILLMINT_PRODUCTION_DB_PASSWORD_is_required");
   let parsed;
   try {
     parsed = new URL(raw);
@@ -134,11 +141,42 @@ function assertProductionUrl(raw) {
   if (!new Set(["postgres:", "postgresql:"]).has(parsed.protocol)) {
     fail("production_database_url_protocol_invalid");
   }
-  const hostMatches = parsed.hostname === `db.${EXPECTED_PROJECT_REF}.supabase.co`;
-  const userMatches = decodeURIComponent(parsed.username).includes(`postgres.${EXPECTED_PROJECT_REF}`);
-  if (!hostMatches && !userMatches) fail("production_database_url_project_ref_mismatch");
-  if (!parsed.password) fail("production_database_url_password_missing");
-  return raw;
+  const username = decodeURIComponent(parsed.username);
+  const isDirect = parsed.hostname === `db.${EXPECTED_PROJECT_REF}.supabase.co`
+    && username === "postgres"
+    && new Set(["", "5432"]).has(parsed.port);
+  const isSessionPooler = SESSION_POOLER_HOST.test(parsed.hostname)
+    && username === `postgres.${EXPECTED_PROJECT_REF}`
+    && parsed.port === "5432";
+  if ((!isDirect && !isSessionPooler) || parsed.pathname !== "/postgres") {
+    fail("production_database_url_project_ref_mismatch");
+  }
+  if (parsed.password || parsed.searchParams.has("password")) {
+    fail("production_database_url_must_not_contain_password");
+  }
+  const allowedParameters = new Set(["sslmode", "sslrootcert"]);
+  for (const key of parsed.searchParams.keys()) {
+    if (!allowedParameters.has(key)) fail(`production_database_url_parameter_not_allowed:${key}`);
+  }
+  if (parsed.searchParams.getAll("sslmode").length !== 1
+      || parsed.searchParams.get("sslmode") !== "verify-full") {
+    fail("production_database_sslmode_must_be_verify_full");
+  }
+  if (parsed.searchParams.getAll("sslrootcert").length !== 1) {
+    fail("production_database_sslrootcert_must_be_unique");
+  }
+  const sslRootCert = parsed.searchParams.get("sslrootcert");
+  if (!sslRootCert || !path.isAbsolute(sslRootCert)) {
+    fail("production_database_sslrootcert_must_be_absolute");
+  }
+  if (/[,\r\n\0]/.test(sslRootCert)) {
+    fail("production_database_sslrootcert_contains_unsafe_character");
+  }
+  const rootCertStat = fs.lstatSync(sslRootCert);
+  if (!rootCertStat.isFile() || rootCertStat.isSymbolicLink()) {
+    fail("production_database_sslrootcert_must_be_regular_file");
+  }
+  return { connectionString: raw, password };
 }
 
 function assertPinnedCli() {
@@ -159,8 +197,26 @@ function fileEvidence(directory) {
   }));
 }
 
-async function sourceEvidence(connectionString) {
-  const client = new Client({ connectionString, connectionTimeoutMillis: 15000 });
+function postgresClientConfig({ connectionString, password }) {
+  const parsed = new URL(connectionString);
+  const sslRootCert = parsed.searchParams.get("sslrootcert");
+  if (!sslRootCert) fail("production_database_sslrootcert_missing");
+  return {
+    host: parsed.hostname,
+    port: Number(parsed.port || "5432"),
+    database: parsed.pathname.slice(1),
+    user: decodeURIComponent(parsed.username),
+    password,
+    ssl: {
+      ca: fs.readFileSync(sslRootCert, "utf8"),
+      rejectUnauthorized: true,
+    },
+    connectionTimeoutMillis: 15000,
+  };
+}
+
+async function sourceEvidence(connection) {
+  const client = new Client(postgresClientConfig(connection));
   await client.connect();
   try {
     await client.query("begin read only");
@@ -193,44 +249,101 @@ function assertExpectedSource(evidence) {
   assert.deepEqual(evidence.public_tables, EXPECTED_PUBLIC_TABLES, "production_public_table_catalog_drift");
 }
 
-function dump(connectionString, directory) {
-  const common = ["db", "dump", "--db-url", connectionString];
-  const options = { redact: [connectionString] };
-  run("supabase", [...common, "-f", path.join(directory, "roles.sql"), "--role-only"], options);
-  run("supabase", [...common, "-f", path.join(directory, "schema.sql")], options);
-  run("supabase", [
-    ...common,
-    "-f", path.join(directory, "data.sql"),
-    "--use-copy",
-    "--data-only",
-    "-x", "storage.buckets_vectors",
-    "-x", "storage.vector_indexes",
-  ], options);
-  run("supabase", [
-    ...common,
-    "-f", path.join(directory, "history_schema.sql"),
+function dumpTransport(connectionString, password, { network = "host" } = {}) {
+  const parsed = new URL(connectionString);
+  const sslRootCert = parsed.searchParams.get("sslrootcert");
+  const generatorEnv = { ...process.env };
+  delete generatorEnv.PGPASSWORD;
+  delete generatorEnv.SKILLMINT_PRODUCTION_DB_PASSWORD;
+  const childEnv = {
+    ...generatorEnv,
+    PGPASSWORD: password,
+    PGSSLMODE: "verify-full",
+    PGSSLROOTCERT: CONTAINER_ROOT_CA,
+    PGSSLMINPROTOCOLVERSION: "TLSv1.2",
+  };
+  delete childEnv.SKILLMINT_PRODUCTION_DB_PASSWORD;
+  return {
+    generatorEnv,
+    childEnv,
+    sslRootCert,
+    dockerPrefix: [
+      "run", "--rm", "--network", network,
+      "--mount", `type=bind,src=${sslRootCert},dst=${CONTAINER_ROOT_CA},readonly`,
+      "--env", "PGPASSWORD",
+      "--env", "PGSSLMODE",
+      "--env", "PGSSLROOTCERT",
+      "--env", "PGSSLMINPROTOCOLVERSION",
+      DUMP_IMAGE,
+    ],
+  };
+}
+
+function generatedDumpScript(connectionString, flags, generatorEnv) {
+  const result = run("supabase", ["db", "dump", "--db-url", connectionString, "--dry-run", ...flags], {
+    env: generatorEnv,
+    redact: [connectionString],
+  });
+  const marker = 'export PGPASSWORD=""';
+  assert.equal(result.stdout.split(marker).length, 2, "unexpected_cli_dump_password_export");
+  assert.ok(!result.stdout.includes("PGSSLMODE"), "unexpected_cli_dump_tls_export");
+  return result.stdout.replace(marker, [
+    'export PGPASSWORD="$PGPASSWORD"',
+    'export PGSSLMODE="$PGSSLMODE"',
+    'export PGSSLROOTCERT="$PGSSLROOTCERT"',
+    'export PGSSLMINPROTOCOLVERSION="$PGSSLMINPROTOCOLVERSION"',
+  ].join("\n"));
+}
+
+function secureDumpFile(connectionString, password, filePath, flags, transportOptions) {
+  const transport = dumpTransport(connectionString, password, transportOptions);
+  const script = generatedDumpScript(connectionString, flags, transport.generatorEnv);
+  const output = fs.openSync(filePath, "wx", 0o600);
+  let succeeded = false;
+  try {
+    const result = spawnSync("docker", [...transport.dockerPrefix, "bash", "-c", script, "--"], {
+      env: transport.childEnv,
+      stdio: ["ignore", output, "pipe"],
+      timeout: 180000,
+    });
+    succeeded = !result.error && result.status === 0;
+  } finally {
+    fs.closeSync(output);
+  }
+  if (!succeeded) {
+    fs.rmSync(filePath, { force: true });
+    fail("secure_pg_dump_subprocess_failed");
+  }
+}
+
+function dump(connectionString, password, directory) {
+  secureDumpFile(connectionString, password, path.join(directory, "roles.sql"), ["--role-only"]);
+  secureDumpFile(connectionString, password, path.join(directory, "schema.sql"), []);
+  secureDumpFile(connectionString, password, path.join(directory, "data.sql"), [
+    "--use-copy", "--data-only", "-x", "storage.buckets_vectors", "-x", "storage.vector_indexes",
+  ]);
+  secureDumpFile(connectionString, password, path.join(directory, "history_schema.sql"), [
     "--schema", "supabase_migrations",
-  ], options);
-  run("supabase", [
-    ...common,
-    "-f", path.join(directory, "history_data.sql"),
-    "--use-copy",
-    "--data-only",
-    "--schema", "supabase_migrations",
-  ], options);
+  ]);
+  secureDumpFile(connectionString, password, path.join(directory, "history_data.sql"), [
+    "--use-copy", "--data-only", "--schema", "supabase_migrations",
+  ]);
   for (const name of BACKUP_FILES) fs.chmodSync(path.join(directory, name), 0o600);
 }
 
 async function capture(directoryArg) {
   const directory = ensurePrivateDirectory(directoryArg, { create: true });
   if (fs.readdirSync(directory).length !== 0) fail("backup_directory_must_start_empty");
-  const connectionString = assertProductionUrl(process.env.SKILLMINT_PRODUCTION_DB_URL);
+  const connection = assertProductionConnection(
+    process.env.SKILLMINT_PRODUCTION_DB_URL,
+    process.env.SKILLMINT_PRODUCTION_DB_PASSWORD,
+  );
   assertPinnedCli();
 
-  const before = await sourceEvidence(connectionString);
+  const before = await sourceEvidence(connection);
   assertExpectedSource(before);
-  dump(connectionString, directory);
-  const after = await sourceEvidence(connectionString);
+  dump(connection.connectionString, connection.password, directory);
+  const after = await sourceEvidence(connection);
   assertExpectedSource(after);
   assert.deepEqual(after, before, "production_changed_during_logical_backup_capture");
 
@@ -273,11 +386,11 @@ async function isPortOpen(port) {
   });
 }
 
-function localPsqlArgs() {
+function localPsqlArgs(user = LOCAL_DATABASE.user) {
   return [
     "--host", LOCAL_DATABASE.host,
     "--port", String(LOCAL_DATABASE.port),
-    "--username", LOCAL_DATABASE.user,
+    "--username", user,
     "--dbname", LOCAL_DATABASE.database,
   ];
 }
@@ -286,18 +399,126 @@ function localPsqlEnv() {
   return { ...process.env, PGPASSWORD: LOCAL_DATABASE.password };
 }
 
+function omitEmptyCopyBlocks(sql) {
+  return sql.replace(/^COPY [^\n]+ FROM stdin;\n\\\.\n/gm, "-- empty COPY block omitted for managed-schema compatibility\n");
+}
+
+function prepareLocalManagedSchemaCompatibility() {
+  const requiredColumns = [
+    ["expires_at", "timestamp with time zone|YES|", "timestamptz"],
+    ["link_token_hash", "text|YES|", "text"],
+  ];
+  for (const [name, expected, definition] of requiredColumns) {
+    const column = run("psql", [
+      ...localPsqlArgs("supabase_admin"),
+      "--tuples-only",
+      "--no-align",
+      "--variable", "ON_ERROR_STOP=1",
+      "--command", `
+        select data_type || '|' || is_nullable || '|' || coalesce(column_default, '')
+        from information_schema.columns
+        where table_schema = 'auth'
+          and table_name = 'one_time_tokens'
+          and column_name = '${name}'
+      `,
+    ], { env: localPsqlEnv() }).stdout.trim();
+
+    if (column === "") {
+      run("psql", [
+        ...localPsqlArgs("supabase_admin"),
+        "--variable", "ON_ERROR_STOP=1",
+        "--command", `alter table auth.one_time_tokens add column ${name} ${definition}`,
+      ], { env: localPsqlEnv() });
+      continue;
+    }
+    assert.equal(column, expected, `local_auth_one_time_tokens_${name}_contract_drift`);
+  }
+}
+
 function restoreSql(directory) {
+  const sourceData = fs.readFileSync(path.join(directory, "data.sql"), "utf8");
+  const compatibleData = omitEmptyCopyBlocks(sourceData);
+  run("psql", [
+    ...localPsqlArgs("supabase_admin"),
+    "--single-transaction",
+    "--variable", "ON_ERROR_STOP=1",
+    "--file", path.join(directory, "roles.sql"),
+  ], { env: localPsqlEnv(), timeout: 300000 });
   run("psql", [
     ...localPsqlArgs(),
     "--single-transaction",
     "--variable", "ON_ERROR_STOP=1",
-    "--file", path.join(directory, "roles.sql"),
     "--file", path.join(directory, "schema.sql"),
     "--command", "SET session_replication_role = replica",
-    "--file", path.join(directory, "data.sql"),
+    "--file", "/dev/stdin",
     "--file", path.join(directory, "history_schema.sql"),
     "--file", path.join(directory, "history_data.sql"),
-  ], { env: localPsqlEnv(), timeout: 300000 });
+  ], {
+    env: localPsqlEnv(),
+    input: compatibleData,
+    timeout: 300000,
+    errorLabel: "logical_restore_failed_with_output_suppressed",
+  });
+}
+
+function restoreGlobalEventTrigger() {
+  run("psql", [
+    ...localPsqlArgs("supabase_admin"),
+    "--single-transaction",
+    "--variable", "ON_ERROR_STOP=1",
+    "--command", `
+        alter role postgres superuser;
+
+        do $restore_event_trigger_contract$
+        declare
+          target_count integer;
+          target_oid oid;
+        begin
+          select count(*)::integer, min(p.oid)
+          into target_count, target_oid
+          from pg_catalog.pg_proc p
+          join pg_catalog.pg_namespace n on n.oid = p.pronamespace
+          where n.nspname = 'public'
+            and p.proname = 'rls_auto_enable';
+
+          if target_count <> 1 or not exists (
+            select 1
+            from pg_catalog.pg_proc p
+            join pg_catalog.pg_language l on l.oid = p.prolang
+            join pg_catalog.pg_roles r on r.oid = p.proowner
+            where p.oid = target_oid
+            and p.pronargs = 0
+            and pg_catalog.pg_get_function_identity_arguments(p.oid) = ''
+            and pg_catalog.pg_get_function_result(p.oid) = 'event_trigger'
+            and l.lanname = 'plpgsql'
+            and p.provolatile = 'v'
+            and p.prosecdef
+            and p.proconfig is not distinct from array['search_path=pg_catalog']::text[]
+            and r.rolname = 'postgres'
+          ) then
+            raise exception 'public.rls_auto_enable() does not match the exact recovery contract';
+          end if;
+
+          if exists (
+            select 1
+            from pg_catalog.pg_event_trigger
+            where evtname = 'ensure_rls' or evtfoid = target_oid
+          ) then
+            raise exception 'unexpected pre-existing ensure_rls event-trigger state';
+          end if;
+        end;
+        $restore_event_trigger_contract$;
+
+        create event trigger ensure_rls
+          on ddl_command_end
+          when tag in ('CREATE TABLE', 'CREATE TABLE AS', 'SELECT INTO')
+          execute function public.rls_auto_enable();
+
+        alter event trigger ensure_rls owner to postgres;
+
+        alter role postgres nosuperuser;
+    `,
+  ], { env: localPsqlEnv() });
 }
 
 async function localEvidence() {
@@ -334,6 +555,7 @@ async function localEvidence() {
              pg_catalog.has_function_privilege('anon', p.oid, 'EXECUTE') as anon_execute,
              pg_catalog.has_function_privilege('authenticated', p.oid, 'EXECUTE') as authenticated_execute,
              pg_catalog.has_function_privilege('service_role', p.oid, 'EXECUTE') as service_role_execute,
+             p.proacl::text as acl,
              pg_catalog.strpos(pg_catalog.pg_get_functiondef(p.oid), 'candidate_job_lifecycle') > 0 as has_v14_lifecycle,
              pg_catalog.strpos(pg_catalog.pg_get_functiondef(p.oid), 'recruiter_role_evidence_maps') > 0 as has_recruiter_maps,
              pg_catalog.strpos(pg_catalog.pg_get_functiondef(p.oid), 'candidate_evidence_reviews') > 0 as has_candidate_reviews
@@ -345,9 +567,10 @@ async function localEvidence() {
         and pg_catalog.pg_get_function_identity_arguments(p.oid) = 'target_user_id uuid'
     `);
     const triggerContract = await client.query(`
-      select evtname, evtevent, evtenabled,
+      select evtname, evtevent, evtenabled, r.rolname as owner,
              array_to_string(evttags, ',') as tags
-      from pg_event_trigger
+      from pg_event_trigger e
+      join pg_roles r on r.oid = e.evtowner
       where evtname = 'ensure_rls'
     `);
     const rls = await client.query(`
@@ -357,6 +580,12 @@ async function localEvidence() {
       where n.nspname = 'public' and c.relkind = 'r'
       order by relname
     `);
+    const localRoles = await client.query(`
+      select rolname, rolsuper
+      from pg_roles
+      where rolname in ('postgres', 'supabase_admin')
+      order by rolname
+    `);
     return {
       migrations: history.rows.map((row) => row.version),
       public_tables: tables.rows.map((row) => row.tablename),
@@ -365,6 +594,7 @@ async function localEvidence() {
       account_deletion_contract: accountDeletionContract.rows,
       trigger_contract: triggerContract.rows,
       rls: rls.rows,
+      local_roles: localRoles.rows,
     };
   } finally {
     await client.end();
@@ -387,7 +617,9 @@ async function restore(directoryArg) {
     run("supabase", ["init"], { cwd: workdir });
     run("supabase", ["start"], { cwd: workdir, timeout: 300000 });
     started = true;
+    prepareLocalManagedSchemaCompatibility();
     restoreSql(directory);
+    restoreGlobalEventTrigger();
     const restored = await localEvidence();
     assert.deepEqual(restored.migrations, EXPECTED_MIGRATIONS, "restored_migration_history_mismatch");
     assert.deepEqual(restored.public_tables, EXPECTED_PUBLIC_TABLES, "restored_public_table_catalog_mismatch");
@@ -409,6 +641,7 @@ async function restore(directoryArg) {
       anon_execute: false,
       authenticated_execute: false,
       service_role_execute: true,
+      acl: "{postgres=X/postgres,service_role=X/postgres}",
       has_v14_lifecycle: true,
       has_recruiter_maps: false,
       has_candidate_reviews: false,
@@ -416,6 +649,16 @@ async function restore(directoryArg) {
     assert.equal(restored.trigger_contract.length, 1, "restored_ensure_rls_trigger_missing");
     assert.equal(restored.trigger_contract[0].evtevent, "ddl_command_end", "restored_event_trigger_event_mismatch");
     assert.equal(restored.trigger_contract[0].evtenabled, "O", "restored_event_trigger_disabled");
+    assert.equal(restored.trigger_contract[0].owner, "postgres", "restored_event_trigger_owner_mismatch");
+    assert.deepEqual(restored.trigger_contract[0].tags, [
+      "CREATE TABLE",
+      "CREATE TABLE AS",
+      "SELECT INTO",
+    ].join(","), "restored_event_trigger_tags_mismatch");
+    assert.deepEqual(restored.local_roles, [
+      { rolname: "postgres", rolsuper: false },
+      { rolname: "supabase_admin", rolsuper: true },
+    ], "restored_local_role_privilege_mismatch");
     assert.ok(restored.rls.every((row) => row.relrowsecurity === true), "restored_public_table_without_rls");
     process.stdout.write(`SKILLMINT_PRODUCTION_RECOVERY_DRILL=PASS\nSOURCE_CAPTURED_AT=${manifest.captured_at}\n`);
   } finally {
@@ -434,7 +677,79 @@ function selfTest() {
   assert.equal(EXPECTED_MIGRATIONS.at(-1), "20260912001400");
   assert.equal(EXPECTED_MIGRATIONS.length, 16);
   assert.equal(EXPECTED_PUBLIC_TABLES.length, 14);
-  assert.throws(() => assertProductionUrl("not-a-database-url"), /database_url_invalid/);
+  assert.throws(
+    () => assertProductionConnection("not-a-database-url", "synthetic-password"),
+    /database_url_invalid/,
+  );
+  const credentialedUrl = new URL(
+    `postgresql://postgres.${EXPECTED_PROJECT_REF}@aws-0-synthetic.pooler.supabase.com:5432/postgres`,
+  );
+  credentialedUrl.password = "synthetic-password";
+  assert.throws(
+    () => assertProductionConnection(credentialedUrl.toString(), "synthetic-password"),
+    /must_not_contain_password/,
+  );
+  const syntheticConnection = assertProductionConnection(
+    `postgresql://postgres.${EXPECTED_PROJECT_REF}@aws-0-synthetic.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(import.meta.filename)}`,
+    "synthetic-password-over-128-bytes-is-transported-separately-".repeat(3),
+  );
+  assert.equal(new URL(syntheticConnection.connectionString).password, "");
+  assert.ok(syntheticConnection.password.length > 128);
+  const syntheticTransport = dumpTransport(
+    syntheticConnection.connectionString,
+    syntheticConnection.password,
+  );
+  assert.ok(!syntheticTransport.dockerPrefix.join("\0").includes(syntheticConnection.password));
+  assert.equal(syntheticTransport.childEnv.PGPASSWORD, syntheticConnection.password);
+  assert.equal(syntheticTransport.childEnv.PGSSLMODE, "verify-full");
+  assert.equal(syntheticTransport.childEnv.PGSSLROOTCERT, CONTAINER_ROOT_CA);
+  assert.equal(syntheticTransport.childEnv.PGSSLMINPROTOCOLVERSION, "TLSv1.2");
+  assert.equal(syntheticTransport.childEnv.SKILLMINT_PRODUCTION_DB_PASSWORD, undefined);
+  assert.equal(syntheticTransport.generatorEnv.PGPASSWORD, undefined);
+  assert.equal(syntheticTransport.generatorEnv.SKILLMINT_PRODUCTION_DB_PASSWORD, undefined);
+  assert.throws(
+    () => assertProductionConnection(
+      `postgresql://postgres.${EXPECTED_PROJECT_REF}@aws-0-synthetic.pooler.supabase.com:5432/postgres?sslmode=require&sslrootcert=${encodeURIComponent(import.meta.filename)}`,
+      "synthetic-password",
+    ),
+    /sslmode_must_be_verify_full/,
+  );
+  assert.throws(
+    () => assertProductionConnection(
+      `postgresql://postgres.${EXPECTED_PROJECT_REF}@aws-0-synthetic.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(import.meta.filename)}&sslmode=verify-full`,
+      "synthetic-password",
+    ),
+    /sslmode_must_be_verify_full/,
+  );
+  const syntheticConfig = postgresClientConfig({
+    ...syntheticConnection,
+  });
+  assert.equal(typeof syntheticConfig.password, "string");
+  assert.equal(syntheticConfig.password, syntheticConnection.password);
+  assert.equal(syntheticConfig.ssl.rejectUnauthorized, true);
+  const copyFixture = "COPY public.empty_table (id) FROM stdin;\n\\.\n"
+    + "COPY public.nonempty_table (id) FROM stdin;\n1\n\\.\n";
+  const compatibleFixture = omitEmptyCopyBlocks(copyFixture);
+  assert.ok(!compatibleFixture.includes("public.empty_table"));
+  assert.ok(compatibleFixture.includes("COPY public.nonempty_table"));
+  assert.ok(compatibleFixture.includes("\n1\n\\.\n"));
+  const syntheticSensitiveInput = "synthetic-sensitive-row-value";
+  assert.throws(
+    () => run(process.execPath, [
+      "-e",
+      "process.stdin.resume(); process.stdin.on('data', value => process.stderr.write(value)); process.stdin.on('end', () => process.exit(1));",
+    ], { input: syntheticSensitiveInput, errorLabel: "synthetic_output_suppressed" }),
+    (error) => error instanceof Error
+      && error.message === `${process.execPath}_failed:synthetic_output_suppressed`
+      && !error.message.includes(syntheticSensitiveInput),
+  );
+  assert.match(
+    prepareLocalManagedSchemaCompatibility.toString(),
+    /alter table auth\.one_time_tokens add column \$\{name\} \$\{definition\}/,
+  );
+  assert.match(restoreGlobalEventTrigger.toString(), /create event trigger ensure_rls/);
+  assert.match(restoreGlobalEventTrigger.toString(), /--single-transaction/);
+  assert.match(restoreGlobalEventTrigger.toString(), /alter role postgres nosuperuser/);
   assert.throws(() => assertOutsideRepository(path.join(repoRoot(), "recovery-private")), /outside_repository/);
   const outside = path.join(os.tmpdir(), `skillmint-recovery-self-test-${process.pid}-${Date.now()}`);
   fs.mkdirSync(outside, { mode: 0o700 });
@@ -446,17 +761,149 @@ function selfTest() {
   process.stdout.write("PRODUCTION_LOGICAL_RECOVERY_DRILL_SELF_TEST=PASS\n");
 }
 
+function waitForPostgres(container) {
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    const ready = spawnSync("docker", ["exec", container, "pg_isready", "-U", "postgres"], {
+      stdio: "ignore",
+    });
+    if (ready.status === 0) return;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+  }
+  const logs = spawnSync("docker", ["logs", container], { encoding: "utf8" });
+  fail(`synthetic_tls_postgres_not_ready:${String(logs.stderr || logs.stdout).trim().slice(-800)}`);
+}
+
+function startSyntheticPostgres(name, fixtureDirectory, network, protocolFlags = []) {
+  const startup = [
+    "cp /fixture/server.crt /tmp/server.crt",
+    "cp /fixture/server.key /tmp/server.key",
+    "chown postgres:postgres /tmp/server.crt /tmp/server.key",
+    "chmod 600 /tmp/server.key",
+  ].join(" && ") + " && exec /usr/local/bin/docker-entrypoint.sh postgres"
+    + " -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key"
+    + protocolFlags.map((flag) => ` -c ${flag}`).join("");
+  const result = run("docker", [
+    "run", "--detach", "--name", name,
+    "--network", network,
+    "--network-alias", "synthetic-hostname-mismatch",
+    "--env", "POSTGRES_PASSWORD",
+    "--mount", `type=bind,src=${fixtureDirectory},dst=/fixture,readonly`,
+    "--entrypoint", "sh", "postgres:17-alpine", "-c", startup,
+  ], {
+    env: { ...process.env, POSTGRES_PASSWORD: "synthetic-only-password" },
+    errorLabel: "synthetic_tls_postgres_start_failed",
+  });
+  assert.match(result.stdout.trim(), /^[a-f0-9]{64}$/);
+  waitForPostgres(name);
+  return "5432";
+}
+
+function transportTest() {
+  assertPinnedCli();
+  run("docker", ["version"], { errorLabel: "docker_unavailable" });
+  const fixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "skillmint-tls-transport-"));
+  fs.chmodSync(fixtureDirectory, 0o700);
+  const strongContainer = `skillmint-tls-strong-${process.pid}-${Date.now()}`;
+  const weakContainer = `skillmint-tls-weak-${process.pid}-${Date.now()}`;
+  const network = `skillmint-tls-network-${process.pid}-${Date.now()}`;
+  try {
+    run("openssl", [
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+      "-keyout", path.join(fixtureDirectory, "ca.key"),
+      "-out", path.join(fixtureDirectory, "ca.crt"),
+      "-subj", "/CN=SkillMint synthetic transport CA", "-days", "1",
+    ], { errorLabel: "synthetic_ca_generation_failed" });
+    run("openssl", [
+      "req", "-newkey", "rsa:2048", "-nodes",
+      "-keyout", path.join(fixtureDirectory, "server.key"),
+      "-out", path.join(fixtureDirectory, "server.csr"),
+      "-subj", "/CN=host.docker.internal",
+    ], { errorLabel: "synthetic_server_key_generation_failed" });
+    fs.writeFileSync(
+      path.join(fixtureDirectory, "server.ext"),
+      `subjectAltName=DNS:${strongContainer},DNS:${weakContainer}\nextendedKeyUsage=serverAuth\n`,
+      { mode: 0o600 },
+    );
+    run("openssl", [
+      "x509", "-req", "-in", path.join(fixtureDirectory, "server.csr"),
+      "-CA", path.join(fixtureDirectory, "ca.crt"),
+      "-CAkey", path.join(fixtureDirectory, "ca.key"), "-CAcreateserial",
+      "-out", path.join(fixtureDirectory, "server.crt"),
+      "-days", "1", "-extfile", path.join(fixtureDirectory, "server.ext"),
+    ], { errorLabel: "synthetic_server_certificate_signing_failed" });
+    run("openssl", [
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+      "-keyout", path.join(fixtureDirectory, "wrong-ca.key"),
+      "-out", path.join(fixtureDirectory, "wrong-ca.crt"),
+      "-subj", "/CN=Wrong synthetic CA", "-days", "1",
+    ], { errorLabel: "synthetic_wrong_ca_generation_failed" });
+
+    run("docker", ["network", "create", network], {
+      errorLabel: "synthetic_tls_network_creation_failed",
+    });
+    const strongPort = startSyntheticPostgres(strongContainer, fixtureDirectory, network);
+    const connection = (host, port, ca) =>
+      `postgresql://postgres@${host}:${port}/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(ca)}`;
+    const strongUrl = connection(strongContainer, strongPort, path.join(fixtureDirectory, "ca.crt"));
+    secureDumpFile(strongUrl, "synthetic-only-password", path.join(fixtureDirectory, "valid.sql"), ["--schema", "public"], { network });
+    assert.ok(fs.statSync(path.join(fixtureDirectory, "valid.sql")).size > 0, "valid_tls_dump_empty");
+    assert.throws(
+      () => secureDumpFile(
+        connection(strongContainer, strongPort, path.join(fixtureDirectory, "wrong-ca.crt")),
+        "synthetic-only-password",
+        path.join(fixtureDirectory, "wrong-ca.sql"),
+        ["--schema", "public"],
+        { network },
+      ),
+      /secure_pg_dump_subprocess_failed/,
+    );
+    assert.throws(
+      () => secureDumpFile(
+        connection("synthetic-hostname-mismatch", strongPort, path.join(fixtureDirectory, "ca.crt")),
+        "synthetic-only-password",
+        path.join(fixtureDirectory, "wrong-host.sql"),
+        ["--schema", "public"],
+        { network },
+      ),
+      /secure_pg_dump_subprocess_failed/,
+    );
+
+    const weakPort = startSyntheticPostgres(weakContainer, fixtureDirectory, network, [
+      "ssl_min_protocol_version=TLSv1", "ssl_max_protocol_version=TLSv1.1",
+    ]);
+    assert.throws(
+      () => secureDumpFile(
+        connection(weakContainer, weakPort, path.join(fixtureDirectory, "ca.crt")),
+        "synthetic-only-password",
+        path.join(fixtureDirectory, "weak-tls.sql"),
+        ["--schema", "public"],
+        { network },
+      ),
+      /secure_pg_dump_subprocess_failed/,
+    );
+    process.stdout.write("PRODUCTION_LOGICAL_RECOVERY_TRANSPORT_TEST=PASS\n");
+  } finally {
+    spawnSync("docker", ["rm", "--force", strongContainer, weakContainer], { stdio: "ignore" });
+    spawnSync("docker", ["network", "rm", network], { stdio: "ignore" });
+    fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const [mode, directory] = process.argv.slice(2);
   if (mode === "--self-test") return selfTest();
+  if (mode === "--transport-test") return transportTest();
   if (mode === "--capture" && directory) return capture(directory);
   if (mode === "--restore" && directory) return restore(directory);
   fail(
-    "usage: node scripts/production-logical-recovery-drill.mjs --self-test | --capture /absolute/private/dir | --restore /absolute/private/dir",
+    "usage: node scripts/production-logical-recovery-drill.mjs --self-test | --transport-test | --capture /absolute/private/dir | --restore /absolute/private/dir",
   );
 }
 
 main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error);
+  console.error(redact(
+    error instanceof Error ? error.message : error,
+    [process.env.SKILLMINT_PRODUCTION_DB_PASSWORD],
+  ));
   process.exitCode = 1;
 });
