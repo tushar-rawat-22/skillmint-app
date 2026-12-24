@@ -249,7 +249,7 @@ function assertExpectedSource(evidence) {
   assert.deepEqual(evidence.public_tables, EXPECTED_PUBLIC_TABLES, "production_public_table_catalog_drift");
 }
 
-function dumpTransport(connectionString, password) {
+function dumpTransport(connectionString, password, { network = "host" } = {}) {
   const parsed = new URL(connectionString);
   const sslRootCert = parsed.searchParams.get("sslrootcert");
   const generatorEnv = { ...process.env };
@@ -268,8 +268,7 @@ function dumpTransport(connectionString, password) {
     childEnv,
     sslRootCert,
     dockerPrefix: [
-      "run", "--rm", "--network", "host",
-      "--add-host", "host.docker.internal:host-gateway",
+      "run", "--rm", "--network", network,
       "--mount", `type=bind,src=${sslRootCert},dst=${CONTAINER_ROOT_CA},readonly`,
       "--env", "PGPASSWORD",
       "--env", "PGSSLMODE",
@@ -296,8 +295,8 @@ function generatedDumpScript(connectionString, flags, generatorEnv) {
   ].join("\n"));
 }
 
-function secureDumpFile(connectionString, password, filePath, flags) {
-  const transport = dumpTransport(connectionString, password);
+function secureDumpFile(connectionString, password, filePath, flags, transportOptions) {
+  const transport = dumpTransport(connectionString, password, transportOptions);
   const script = generatedDumpScript(connectionString, flags, transport.generatorEnv);
   const output = fs.openSync(filePath, "wx", 0o600);
   let succeeded = false;
@@ -774,7 +773,7 @@ function waitForPostgres(container) {
   fail(`synthetic_tls_postgres_not_ready:${String(logs.stderr || logs.stdout).trim().slice(-800)}`);
 }
 
-function startSyntheticPostgres(name, fixtureDirectory, protocolFlags = []) {
+function startSyntheticPostgres(name, fixtureDirectory, network, protocolFlags = []) {
   const startup = [
     "cp /fixture/server.crt /tmp/server.crt",
     "cp /fixture/server.key /tmp/server.key",
@@ -785,8 +784,9 @@ function startSyntheticPostgres(name, fixtureDirectory, protocolFlags = []) {
     + protocolFlags.map((flag) => ` -c ${flag}`).join("");
   const result = run("docker", [
     "run", "--detach", "--name", name,
+    "--network", network,
+    "--network-alias", "synthetic-hostname-mismatch",
     "--env", "POSTGRES_PASSWORD",
-    "--publish", "127.0.0.1::5432",
     "--mount", `type=bind,src=${fixtureDirectory},dst=/fixture,readonly`,
     "--entrypoint", "sh", "postgres:17-alpine", "-c", startup,
   ], {
@@ -795,10 +795,7 @@ function startSyntheticPostgres(name, fixtureDirectory, protocolFlags = []) {
   });
   assert.match(result.stdout.trim(), /^[a-f0-9]{64}$/);
   waitForPostgres(name);
-  const portOutput = run("docker", ["port", name, "5432/tcp"]).stdout.trim();
-  const match = portOutput.match(/:(\d+)$/);
-  assert.ok(match, "synthetic_tls_postgres_port_missing");
-  return match[1];
+  return "5432";
 }
 
 function transportTest() {
@@ -808,6 +805,7 @@ function transportTest() {
   fs.chmodSync(fixtureDirectory, 0o700);
   const strongContainer = `skillmint-tls-strong-${process.pid}-${Date.now()}`;
   const weakContainer = `skillmint-tls-weak-${process.pid}-${Date.now()}`;
+  const network = `skillmint-tls-network-${process.pid}-${Date.now()}`;
   try {
     run("openssl", [
       "req", "-x509", "-newkey", "rsa:2048", "-nodes",
@@ -823,7 +821,7 @@ function transportTest() {
     ], { errorLabel: "synthetic_server_key_generation_failed" });
     fs.writeFileSync(
       path.join(fixtureDirectory, "server.ext"),
-      "subjectAltName=DNS:host.docker.internal\nextendedKeyUsage=serverAuth\n",
+      `subjectAltName=DNS:${strongContainer},DNS:${weakContainer}\nextendedKeyUsage=serverAuth\n`,
       { mode: 0o600 },
     );
     run("openssl", [
@@ -840,46 +838,53 @@ function transportTest() {
       "-subj", "/CN=Wrong synthetic CA", "-days", "1",
     ], { errorLabel: "synthetic_wrong_ca_generation_failed" });
 
-    const strongPort = startSyntheticPostgres(strongContainer, fixtureDirectory);
+    run("docker", ["network", "create", network], {
+      errorLabel: "synthetic_tls_network_creation_failed",
+    });
+    const strongPort = startSyntheticPostgres(strongContainer, fixtureDirectory, network);
     const connection = (host, port, ca) =>
       `postgresql://postgres@${host}:${port}/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(ca)}`;
-    const strongUrl = connection("host.docker.internal", strongPort, path.join(fixtureDirectory, "ca.crt"));
-    secureDumpFile(strongUrl, "synthetic-only-password", path.join(fixtureDirectory, "valid.sql"), ["--schema", "public"]);
+    const strongUrl = connection(strongContainer, strongPort, path.join(fixtureDirectory, "ca.crt"));
+    secureDumpFile(strongUrl, "synthetic-only-password", path.join(fixtureDirectory, "valid.sql"), ["--schema", "public"], { network });
     assert.ok(fs.statSync(path.join(fixtureDirectory, "valid.sql")).size > 0, "valid_tls_dump_empty");
     assert.throws(
       () => secureDumpFile(
-        connection("host.docker.internal", strongPort, path.join(fixtureDirectory, "wrong-ca.crt")),
+        connection(strongContainer, strongPort, path.join(fixtureDirectory, "wrong-ca.crt")),
         "synthetic-only-password",
         path.join(fixtureDirectory, "wrong-ca.sql"),
         ["--schema", "public"],
+        { network },
       ),
       /secure_pg_dump_subprocess_failed/,
     );
     assert.throws(
       () => secureDumpFile(
-        connection("127.0.0.1", strongPort, path.join(fixtureDirectory, "ca.crt")),
+        connection("synthetic-hostname-mismatch", strongPort, path.join(fixtureDirectory, "ca.crt")),
         "synthetic-only-password",
         path.join(fixtureDirectory, "wrong-host.sql"),
         ["--schema", "public"],
+        { network },
       ),
       /secure_pg_dump_subprocess_failed/,
     );
 
-    const weakPort = startSyntheticPostgres(weakContainer, fixtureDirectory, [
+    const weakPort = startSyntheticPostgres(weakContainer, fixtureDirectory, network, [
       "ssl_min_protocol_version=TLSv1", "ssl_max_protocol_version=TLSv1.1",
     ]);
     assert.throws(
       () => secureDumpFile(
-        connection("host.docker.internal", weakPort, path.join(fixtureDirectory, "ca.crt")),
+        connection(weakContainer, weakPort, path.join(fixtureDirectory, "ca.crt")),
         "synthetic-only-password",
         path.join(fixtureDirectory, "weak-tls.sql"),
         ["--schema", "public"],
+        { network },
       ),
       /secure_pg_dump_subprocess_failed/,
     );
     process.stdout.write("PRODUCTION_LOGICAL_RECOVERY_TRANSPORT_TEST=PASS\n");
   } finally {
     spawnSync("docker", ["rm", "--force", strongContainer, weakContainer], { stdio: "ignore" });
+    spawnSync("docker", ["network", "rm", network], { stdio: "ignore" });
     fs.rmSync(fixtureDirectory, { recursive: true, force: true });
   }
 }
