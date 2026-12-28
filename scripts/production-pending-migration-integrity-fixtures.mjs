@@ -63,6 +63,13 @@ const applied = [
     sha256: "fef568bee5dfcd8e5a8a361c8da726026ed7c95c2ad9778fca7746530e3c650b",
     rollout_classification: "existing_production_migration_history_verified",
   },
+  {
+    version: "20261210171711",
+    source_path: "supabase/schema_v14_1_account_deletion_recruiter_cleanup.sql",
+    migration_path: "supabase/migrations/20261210171711_restore_v11_account_deletion_cleanup.sql",
+    sha256: "ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74",
+    rollout_classification: "existing_production_migration_history_verified",
+  },
 ];
 const pending = [
   {
@@ -71,13 +78,6 @@ const pending = [
     migration_path: "supabase/migrations/20261013184117_proof_brief_share_expiry.sql",
     sha256: "99166341fa448a69fdc4a13e03610a724e38eaeb3313e089828e5487d3a39d12",
     rollout_classification: "pending_proof_brief_share_expiry",
-  },
-  {
-    version: "20261210171711",
-    source_path: "supabase/schema_v14_1_account_deletion_recruiter_cleanup.sql",
-    migration_path: "supabase/migrations/20261210171711_restore_v11_account_deletion_cleanup.sql",
-    sha256: "ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74",
-    rollout_classification: "pending_account_deletion_recruiter_cleanup",
   },
 ];
 
@@ -119,7 +119,7 @@ assert.match(v16Sql, /share_created_at\s*> pg_catalog\.statement_timestamp\(\) -
 assert.match(v16Sql, /selected_share_created_at[\s\S]*<= pg_catalog\.clock_timestamp\(\) - interval '14 days'/i, "review submission must recheck wall-clock expiry inside the transaction");
 assert.match(v16Sql, /for update of proof_briefs/i, "review submission must retain the Proof Brief row lock");
 
-const deletionRepairSql = text(pending[1].migration_path);
+const deletionRepairSql = text(applied[6].migration_path);
 assert.match(deletionRepairSql, /delete from public\.recruiter_role_evidence_maps where user_id = target_user_id;/i, "deletion repair must restore recruiter-map cleanup");
 assert.match(deletionRepairSql, /delete from public\.candidate_evidence_reviews where user_id = target_user_id;/i, "deletion repair must restore candidate-review cleanup");
 assert.match(deletionRepairSql, /grant execute on function public\.prepare_account_deletion\(uuid\)[^;]+to service_role/i, "deletion repair must remain service-role-only");

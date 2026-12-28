@@ -9,7 +9,7 @@ This is the current operator path for deploying SkillMint. Historical rollout no
 - Supabase project `skillmint-beta` is the active Auth and data backend.
 - Public self-service account creation is **not launch-ready** while GitHub issue #130 remains open. Do not remove controlled-admission behavior or claim open signup until that gate is closed with Production evidence.
 - `/support`, `/privacy`, authentication and recovery surfaces are production-facing and must remain usable even while signup is controlled.
-- PR #201 is merged and its application commit is deployed, but this did not execute database migrations. Production migration history is verified through V15. V16 and the Issue #195 repair remain unapplied and unauthorized; the repair sorts after V16, so ordinary apply-all is forbidden. The prior Production recovery artifact expired. Use the disposable-workdir, recovery, abort, and unsigned authorization gates in [Production Schema Rollout Authority](PRODUCTION_SCHEMA_ROLLOUT.md).
+- The Issue #195 repair is applied and postflight-verified in Production. History contains V1–V15 plus repair `20261210171711` once; V16 remains absent and unauthorized. Because V16 is now the earlier missing migration, any future rollout requires a separately approved `--include-all` inventory/dry run that lists V16 alone and fresh recovery evidence. See [Production Schema Rollout Authority](PRODUCTION_SCHEMA_ROLLOUT.md).
 - A READY deployment is necessary but not sufficient. Release acceptance requires exact-head checks plus affected-route Production verification.
 
 ## Environment contract

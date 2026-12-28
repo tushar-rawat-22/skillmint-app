@@ -89,7 +89,7 @@ equal(
 );
 equal(
   manifest.generated_for.production.pending_execution,
-  ["20261013184117", "20261210171711"],
+  ["20261013184117"],
   "Production pending order is not exact",
 );
 const expectedClassifications = new Map([
@@ -110,7 +110,7 @@ const expectedClassifications = new Map([
   ["20260911001350", "existing_production_migration_history_verified"],
   ["20260912001400", "existing_production_migration_history_verified"],
   ["20261013184117", "pending_proof_brief_share_expiry"],
-  ["20261210171711", "pending_account_deletion_recruiter_cleanup"],
+  ["20261210171711", "existing_production_migration_history_verified"],
 ]);
 equal(
   new Map(
@@ -844,18 +844,18 @@ check(
 );
 const rolloutAuthority = text("docs/PRODUCTION_SCHEMA_ROLLOUT.md");
 for (const requiredText of [
-  "Current decision:** `V1–V15 VERIFIED; V16 AND ISSUE #195 REPAIR NOT AUTHORIZED`",
-  "No separately verified dated approval authorizes V16 or the Issue #195 repair in Production",
-  "satisfying them does not grant execution authority",
+  "Current decision:** `V1–V15 AND ISSUE #195 REPAIR VERIFIED; V16 NOT AUTHORIZED`",
+  "The dated December 28 founder approval authorized and completed exactly the Issue #195 repair",
+  "it does not authorize V16 or another Production mutation",
   "PR merge or application deployment does not authorize schema execution",
   "this document does not authorize execution",
-  "Production migration history is reconciled through **V15**, including the later-timestamped V14",
+  "Production migration history is reconciled through **V15 plus the Issue #195 repair**",
   "20260911001300_schema_v13_access_requests.sql",
   "20260911001350_schema_v15_oauth_deletion_reauthentication.sql",
   "20260912001400_schema_v14_candidate_job_lifecycle.sql",
   "20261013184117_proof_brief_share_expiry.sql",
-  "V16 and the Issue #195 repair are pending",
-  "normal apply-all or remote push would therefore apply unauthorized V16 before the repair",
+  "only V16 is pending",
+  "V16 is now the earlier missing migration",
   "20261210171711_restore_v11_account_deletion_cleanup.sql",
   "launched with controlled account admission",
   "Backup files and user data must never enter Git",
