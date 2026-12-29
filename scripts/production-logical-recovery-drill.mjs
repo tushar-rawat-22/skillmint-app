@@ -276,6 +276,7 @@ function postgresClientConfig({ connectionString, password }) {
     ssl: {
       ca: fs.readFileSync(sslRootCert, "utf8"),
       rejectUnauthorized: true,
+      minVersion: "TLSv1.2",
     },
     connectionTimeoutMillis: 15000,
   };
@@ -285,7 +286,15 @@ async function sourceEvidence(connection) {
   const client = new Client(postgresClientConfig(connection));
   await client.connect();
   try {
-    await client.query("begin read only");
+    return await readSourceEvidence(client);
+  } finally {
+    await client.end();
+  }
+}
+
+async function readSourceEvidence(client) {
+  await client.query("begin isolation level repeatable read read only");
+  try {
     const history = await client.query(
       "select version::text from supabase_migrations.schema_migrations order by version",
     );
@@ -299,7 +308,6 @@ async function sourceEvidence(connection) {
     }
     const authUsers = await client.query("select count(*)::bigint::text as count from auth.users");
     rowCounts["auth.users"] = authUsers.rows[0].count;
-    await client.query("rollback");
     return {
       migrations: history.rows.map((row) => row.version),
       public_tables: tables.rows.map((row) => row.tablename),
@@ -307,7 +315,7 @@ async function sourceEvidence(connection) {
       account_deletion_profile: await deletionContract(client),
     };
   } finally {
-    await client.end();
+    await client.query("rollback");
   }
 }
 
@@ -417,7 +425,8 @@ async function capture(directoryArg) {
   assert.deepEqual(after, before, "production_changed_during_logical_backup_capture");
 
   const manifest = {
-    format: 1,
+    format: 2,
+    provenance: "production",
     recovery_profile: recoveryProfile,
     project_ref: EXPECTED_PROJECT_REF,
     captured_at: new Date().toISOString(),
@@ -433,6 +442,7 @@ async function capture(directoryArg) {
 function loadManifest(directory) {
   const manifestPath = path.join(directory, "recovery-manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  const provenance = manifestProvenance(manifest);
   assert.equal(manifest.project_ref, EXPECTED_PROJECT_REF, "backup_project_ref_mismatch");
   assert.equal(manifest.supabase_cli, EXPECTED_CLI_VERSION, "backup_cli_version_mismatch");
   assert.equal(manifest.recovery_profile ?? "pre-repair-v15", recoveryProfile, "backup_recovery_profile_mismatch");
@@ -441,7 +451,20 @@ function loadManifest(directory) {
   assert.deepEqual(manifest.source?.public_tables, EXPECTED_PUBLIC_TABLES, "backup_public_tables_mismatch");
   const currentFiles = fileEvidence(directory);
   assert.deepEqual(currentFiles, manifest.files, "backup_file_integrity_mismatch");
-  return manifest;
+  return { ...manifest, provenance };
+}
+
+function manifestProvenance(manifest) {
+  if (manifest.format === 1) {
+    assert.equal(recoveryProfile, "pre-repair-v15", "legacy_manifest_requires_explicit_historical_profile");
+    assert.equal(manifest.provenance, undefined, "legacy_manifest_provenance_ambiguous");
+    assert.ok(manifest.synthetic_only === undefined || typeof manifest.synthetic_only === "boolean", "legacy_manifest_provenance_ambiguous");
+    return manifest.synthetic_only === true ? "synthetic" : "historical-unclassified";
+  }
+  assert.equal(manifest.format, 2, "backup_manifest_format_invalid");
+  assert.ok(["synthetic", "production"].includes(manifest.provenance), "backup_manifest_provenance_required");
+  assert.equal(manifest.synthetic_only, undefined, "backup_manifest_provenance_ambiguous");
+  return manifest.provenance;
 }
 
 async function isPortOpen(port) {
@@ -734,7 +757,9 @@ async function restore(directoryArg) {
       { rolname: "supabase_admin", rolsuper: true },
     ], "restored_local_role_privilege_mismatch");
     assert.ok(restored.rls.every((row) => row.relrowsecurity === true), "restored_public_table_without_rls");
-    const label = manifest.synthetic_only ? "SKILLMINT_SYNTHETIC_RECOVERY_DRILL" : "SKILLMINT_PRODUCTION_RECOVERY_DRILL";
+    const label = manifest.provenance === "synthetic" ? "SKILLMINT_SYNTHETIC_RECOVERY_DRILL"
+      : manifest.provenance === "production" ? "SKILLMINT_PRODUCTION_RECOVERY_DRILL"
+        : "SKILLMINT_HISTORICAL_RECOVERY_DRILL";
     process.stdout.write(`${label}=PASS\nRECOVERY_PROFILE=${recoveryProfile}\nSOURCE_CAPTURED_AT=${manifest.captured_at}\n`);
   } finally {
     if (started) {
@@ -748,7 +773,7 @@ async function restore(directoryArg) {
   }
 }
 
-function selfTest() {
+async function selfTest() {
   assert.equal(expectedMigrations("pre-repair-v15").at(-1), "20260912001400");
   assert.equal(expectedMigrations("pre-repair-v15").length, 16);
   assert.equal(expectedMigrations("post-repair-v15").length, 17);
@@ -766,6 +791,26 @@ function selfTest() {
     const otherProfile = PROFILE_NAMES.find((name) => name !== profile);
     assert.throws(() => assertDeletionContract(contract, otherProfile), /profile_mismatch/u);
   }
+  const queries = [];
+  const fakeClient = { query: async (sql) => {
+    queries.push(sql);
+    if (/select version/u.test(sql)) return { rows: [] };
+    if (/select tablename/u.test(sql)) return { rows: [] };
+    if (/select count/u.test(sql)) return { rows: [{ count: "0" }] };
+    return { rows: [] };
+  } };
+  await readSourceEvidence(fakeClient);
+  assert.equal(queries[0], "begin isolation level repeatable read read only");
+  assert.equal(queries.at(-1), "rollback");
+  assert.ok(queries.findIndex((sql) => sql.includes("p.prosrc as body")) > 0);
+  assert.ok(queries.findIndex((sql) => sql.includes("p.prosrc as body")) < queries.length - 1);
+  const failedQueries = [];
+  await assert.rejects(() => readSourceEvidence({ query: async (sql) => {
+    failedQueries.push(sql);
+    if (sql.includes("select version")) throw new Error("synthetic_source_failure");
+    return { rows: [] };
+  } }), /synthetic_source_failure/u);
+  assert.deepEqual(failedQueries, ["begin isolation level repeatable read read only", "select version::text from supabase_migrations.schema_migrations order by version", "rollback"]);
   assert.equal(EXPECTED_PUBLIC_TABLES.length, 14);
   assert.throws(
     () => assertProductionConnection("not-a-database-url", "synthetic-password"),
@@ -817,6 +862,7 @@ function selfTest() {
   assert.equal(typeof syntheticConfig.password, "string");
   assert.equal(syntheticConfig.password, syntheticConnection.password);
   assert.equal(syntheticConfig.ssl.rejectUnauthorized, true);
+  assert.equal(syntheticConfig.ssl.minVersion, "TLSv1.2");
   const copyFixture = "COPY public.empty_table (id) FROM stdin;\n\\.\n"
     + "COPY public.nonempty_table (id) FROM stdin;\n1\n\\.\n";
   const compatibleFixture = omitEmptyCopyBlocks(copyFixture);
@@ -848,6 +894,8 @@ function selfTest() {
     for (const name of BACKUP_FILES) fs.writeFileSync(path.join(outside, name), "-- synthetic fixture\n", { mode: 0o600 });
     const manifestPath = path.join(outside, "recovery-manifest.json");
     const manifest = {
+      format: 2,
+      provenance: "synthetic",
       recovery_profile: recoveryProfile,
       project_ref: EXPECTED_PROJECT_REF,
       supabase_cli: EXPECTED_CLI_VERSION,
@@ -861,6 +909,23 @@ function selfTest() {
     const writeManifest = (value) => fs.writeFileSync(manifestPath, JSON.stringify(value), { mode: 0o600 });
     writeManifest(manifest);
     loadManifest(outside);
+    for (const provenance of [undefined, null, "", "historical", true]) {
+      writeManifest({ ...manifest, provenance });
+      assert.throws(() => loadManifest(outside), /provenance_required/u);
+    }
+    for (const synthetic_only of [true, false, "true"]) {
+      writeManifest({ ...manifest, synthetic_only });
+      assert.throws(() => loadManifest(outside), /provenance_ambiguous/u);
+    }
+    writeManifest({ ...manifest, provenance: "production" });
+    assert.equal(loadManifest(outside).provenance, "production");
+    const legacy = { ...manifest, format: 1, provenance: undefined, recovery_profile: undefined };
+    writeManifest(legacy);
+    if (recoveryProfile === "pre-repair-v15") {
+      assert.equal(loadManifest(outside).provenance, "historical-unclassified");
+    } else {
+      assert.throws(() => loadManifest(outside), /explicit_historical_profile/u);
+    }
     for (const migrations of [expectedMigrations().slice(0, -1), [...expectedMigrations(), "20261013184117"], [...expectedMigrations(), REPAIR_VERSION]]) {
       writeManifest({ ...manifest, source: { ...manifest.source, migrations } });
       assert.throws(() => loadManifest(outside), /migration_history_mismatch/u);
@@ -1067,7 +1132,7 @@ async function main() {
       fs.chmodSync(path.join(target, name), 0o600);
     }
     fs.writeFileSync(path.join(target, "recovery-manifest.json"), `${JSON.stringify({
-      format: 1, recovery_profile: recoveryProfile, synthetic_only: true,
+      format: 2, recovery_profile: recoveryProfile, provenance: "synthetic",
       project_ref: EXPECTED_PROJECT_REF, supabase_cli: EXPECTED_CLI_VERSION,
       captured_at: new Date().toISOString(), source: evidence, files: fileEvidence(target),
     }, null, 2)}\n`, { mode: 0o600 });
@@ -1076,6 +1141,13 @@ async function main() {
     return;
   }
   if (mode === "--verify-local-profile") {
+    const client = new Client(LOCAL_DATABASE);
+    await client.connect();
+    try {
+      assertExpectedSource(await readSourceEvidence(client));
+    } finally {
+      await client.end();
+    }
     const evidence = await localEvidence();
     assert.deepEqual(evidence.migrations, expectedMigrations(), "local_recovery_profile_history_mismatch");
     assertDeletionContract(evidence.account_deletion_profile);

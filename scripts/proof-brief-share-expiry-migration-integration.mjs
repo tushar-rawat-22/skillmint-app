@@ -32,6 +32,39 @@ const hashes = {
   [repairVersion]: "ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74",
 };
 
+function executionMode(args, env = process.env) {
+  if (args.length === 1 && args[0] === "--self-test") return "self-test";
+  if (args.length === 2 && args[0] === "--prepare-v16" && isAbsolute(args[1])) return "prepare";
+  assert.ok(args.length === 0 || (args.length === 1 && args[0] === "--post-repair-rollout"), "invalid_execution_arguments");
+  assert.equal(env.SKILLMINT_ALLOW_LOCAL_DB_RESET, "YES_RESET_LOCAL_SKILLMINT_DB", "local_reset_guard_required");
+  return args.length === 0 ? "replay" : "post-repair";
+}
+
+function executionSelfTest() {
+  const allowed = { SKILLMINT_ALLOW_LOCAL_DB_RESET: "YES_RESET_LOCAL_SKILLMINT_DB" };
+  for (const args of [[], ["--post-repair-rollout"]]) {
+    assert.throws(() => executionMode(args, {}), /local_reset_guard_required/u);
+    assert.throws(() => executionMode(args, { SKILLMINT_ALLOW_LOCAL_DB_RESET: "yes" }), /local_reset_guard_required/u);
+    assert.ok(["replay", "post-repair"].includes(executionMode(args, allowed)));
+  }
+  for (const args of [["--unknown"], ["--post-repair-rollout", "extra"], ["--prepare-v16"], ["--prepare-v16", "relative"], ["--self-test", "extra"]]) {
+    assert.throws(() => executionMode(args, allowed), /invalid_execution_arguments/u);
+  }
+  assert.equal(executionMode(["--prepare-v16", "/synthetic/operator"], {}), "prepare");
+  const env = { ...process.env };
+  delete env.SKILLMINT_ALLOW_LOCAL_DB_RESET;
+  for (const [args, error] of [
+    [["--post-repair-rollout"], "local_reset_guard_required"],
+    [["--post-repair-rollout", "extra"], "invalid_execution_arguments"],
+  ]) {
+    const result = spawnSync(process.execPath, [import.meta.filename, ...args], { env, encoding: "utf8", timeout: 10000 });
+    assert.equal(result.status, 1);
+    assert.ok(result.stderr.includes(error), "execution_must_reject_before_database_connection");
+    assert.ok(!result.stderr.includes("ECONNREFUSED"));
+  }
+  console.log("V16_EXECUTION_GUARD_SELF_TEST=PASS");
+}
+
 function cli(args, { allowFailure = false, cwd = root } = {}) {
   const env = { ...process.env };
   for (const key of ["DATABASE_URL", "PGPASSWORD", "SUPABASE_ACCESS_TOKEN", "SUPABASE_DB_PASSWORD", "SUPABASE_YES", "SKILLMINT_PRODUCTION_DB_URL", "SKILLMINT_PRODUCTION_DB_PASSWORD"]) delete env[key];
@@ -108,14 +141,19 @@ async function postRepairRollout() {
 
 let connected = false;
 try {
-  if (process.argv[2] === "--prepare-v16") {
+  const mode = executionMode(process.argv.slice(2));
+  if (mode === "self-test") {
+    executionSelfTest();
+    process.exit(0);
+  }
+  if (mode === "prepare") {
     prepareV16Workdir(process.argv[3]);
     console.log("V16_OPERATOR_WORKDIR_PREPARED=PASS");
     process.exit(0);
   }
   await db.connect();
   connected = true;
-  if (process.argv.includes("--post-repair-rollout")) await postRepairRollout();
+  if (mode === "post-repair") await postRepairRollout();
   await db.query(migration);
   const afterFirstReplay = await functionContract();
   await db.query(migration);

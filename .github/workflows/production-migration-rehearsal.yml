@@ -66,7 +66,10 @@ jobs:
           node scripts/block6-rollout-foundation-fixtures.mjs
 
       - name: Verify recovery harness safety boundaries
-        run: node scripts/production-logical-recovery-drill.mjs --self-test
+        run: |
+          node scripts/production-logical-recovery-drill.mjs --self-test
+          node scripts/production-logical-recovery-drill.mjs --self-test --recovery-profile pre-repair-v15
+          node scripts/proof-brief-share-expiry-migration-integration.mjs --self-test
 
       - name: Install pinned Supabase CLI
         shell: bash

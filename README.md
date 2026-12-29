@@ -27,6 +27,12 @@ and separate founder approvals remain required. Public signup remains controlled
 paid commercial launch remains blocked on the zero-cash hosting decision in
 issue #184.
 
+PR #207 hardens local rehearsal guards, recovery provenance and read-only
+inventory collection. Separate logical dump components do not share one snapshot;
+the [rollout authority](docs/PRODUCTION_SCHEMA_ROLLOUT.md) records consistency
+limits and the unsigned fresh recovery-only proposal. No historical artifact is
+current and no V16 or hosted authentication approval is implied.
+
 ## Why I built it
 
 I built SkillMint because most resume tools stop at a score. A score alone does not help someone decide which roles fit their current profile, which claims have supporting evidence, which role deserves focus, or what work to complete next.

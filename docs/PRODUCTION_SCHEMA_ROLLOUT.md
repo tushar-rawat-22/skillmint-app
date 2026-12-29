@@ -347,14 +347,14 @@ This record is deliberately incomplete and confers no authority:
 | Field | Required value |
 | --- | --- |
 | Decision | `UNSIGNED — V16 NOT AUTHORIZED` |
-| Canonical main | `4e2d8618a6658749d59a77a70eafcf4258d44d58` |
+| Canonical main | Last verified `ff61db743534e439b3265fe249a397ff6ccb7326`; reverify the merged PR #207 SHA before signing |
 | V16 artifact | `20261013184117_proof_brief_share_expiry.sql` |
 | V16 SHA-256 | `99166341fa448a69fdc4a13e03610a724e38eaeb3313e089828e5487d3a39d12` |
 | Production target | `skillmint-beta`; connected provider identity re-verification required |
 | Operator | `UNASSIGNED` |
 | Maintenance window | `UNSCHEDULED` |
 | Recovery owner | `UNASSIGNED` |
-| Recovery artifact | October 14 encrypted logical backup; certification expires `2026-10-21T11:14:05Z` |
+| Recovery artifact | `NONE CURRENT — fresh post-repair capture and certification required`; historical October/December artifacts are ineligible |
 | Required approver | Founder or separately delegated release authority; name, decision, date, and scope required |
 
 Technical readiness is **BLOCKED — NOT READY FOR PRODUCTION MIGRATION APPROVAL**.
@@ -579,3 +579,125 @@ decision must pass before a separate linked dry-run authorization. That dry
 run must use `--include-all` and list V16 alone. Execution requires another
 approval naming the exact artifact, target, operator/window, recovery owner
 and abort criteria. No prior authorization or disposed artifact can be reused.
+
+### PR #207 independent-review corrections
+
+Every database-mutating mode of the V16 integration helper now requires the
+existing exact `SKILLMINT_ALLOW_LOCAL_DB_RESET=YES_RESET_LOCAL_SKILLMINT_DB`
+guard before connecting to fixed localhost. Unknown, duplicate and extra
+execution arguments fail before a connection. Workdir preparation and negative
+self-tests do not need database access. This guard grants no hosted authority.
+
+New recovery manifests use format 2 and require exactly one provenance value,
+`synthetic` or `production`; missing/unknown values and conflicting legacy
+`synthetic_only` markers fail closed. Format 1 is accepted only with explicit
+`pre-repair-v15` selection and exact historical history. An unclassified legacy
+artifact reports historical recovery, never Production certification. Provenance
+is a procedure label, not a cryptographic attestation of origin; checksum/custody,
+authorization and independent operator evidence remain mandatory.
+
+All source inventory, counts and deletion-function evidence now run inside one
+explicit `REPEATABLE READ READ ONLY` transaction, rolled back on success or
+failure. Each before/after inventory has a stable transaction snapshot. The five
+logical components still use separate CLI-generated dump processes and do **not**
+share an exported PostgreSQL snapshot. An individual `pg_dump` is consistent,
+but roles, schema, application/Auth data and migration-history components may
+represent different instants. Equal before/after counts, history and function
+contracts cannot detect same-count row updates, transient changes or all global
+catalog drift. Restoration and checksums do not prove a single-point-in-time
+backup. These limits follow PostgreSQL's [transaction modes](https://www.postgresql.org/docs/17/sql-set-transaction.html)
+and [pg_dump snapshot behavior](https://www.postgresql.org/docs/17/app-pgdump.html).
+
+Before a real capture, the founder must establish and record a no-write/no-DDL
+interval spanning both inventories and all dump components, including provider
+jobs and Auth activity. This read-only procedure cannot enforce that interval
+or change provider settings. If quiescence cannot be evidenced, stop certification
+and obtain a separately reviewed shared-snapshot/consistency procedure; do not
+silently certify a concurrent multi-component capture. No such interval or
+Production capture has been authorized by PR #207.
+
+### Proposed V16 recovery-only authorization — unsigned
+
+This is a proposal for a **new** founder decision, not executable authority.
+No credential helper or Keychain item is created by this proposal.
+
+- Founder/operator/recovery owner: Tushar Rawat, assisted by Codex under direct
+  supervision. Target: existing `skillmint-beta`, exact project/pooler identity
+  reverified privately; expected 17 history versions with the repair once and
+  V16 absent. Pin the newly merged harness SHA and Supabase CLI `2.109.1`.
+- Scope: read-only authentication/inventory, one fresh encrypted logical
+  capture, independent read-only remount, one isolated local restore and full
+  catalog/history/ownership/effective ACL/RLS/deletion-contract reconciliation.
+  No linked dry run, hosted SQL write, migration, real deletion, signup/provider
+  change, additional spend or reuse of expired credentials/artifacts.
+- Founder supplies an explicit future date, start/end timestamps in IST,
+  earliest applicable private retention deadline and the quiescence evidence
+  above. Abort on target/history/hash/TLS/auth/capacity/custody/checksum/catalog
+  mismatch or expiry. Do not retry an unchanged authentication/substantive
+  failure. Keep all data and credentials on the founder's Mac.
+
+Reserve **150 minutes**, not the sub-second historical SQL replay time:
+
+| Relative interval | Budget | Activity |
+| --- | ---: | --- |
+| T+0–15 min | 15 min | Local integrity, FileVault, disk/Docker and synthetic storage/helper validation; no hosted authentication |
+| T+15–35 min | 20 min | Authorized target/history evidence and five-component encrypted capture |
+| T+35–45 min | 10 min | Component/image checksums, unmount and independent read-only remount |
+| T+45–75 min | 30 min | Disposable restore startup and fail-fast restoration |
+| T+75–105 min | 30 min | Catalog, counts, security, migration and Issue #195 object reconciliation |
+| T+105–120 min | 15 min | Remove disposable restore data and credential/helper material; unmount artifact |
+| T+120–150 min | 30 min | Failure/cleanup reserve; no new capture or next-stage rollout |
+
+Example only: 20:30–23:00 IST on a founder-selected date, with authentication
+no earlier than 20:45. These are conservative planning allowances, not measured
+capture/RTO guarantees. Recalculate from fresh component sizes and available
+disk before approval; reserve image capacity, two logical-copy equivalents,
+Docker working space and at least 5 GiB remaining system headroom. A budget
+overrun stops the attempt instead of consuming cleanup time.
+
+Retain a certified image only until the earliest of the signed deadline,
+capture-start +24 hours, or an earlier mandatory policy disposition. Record exact
+private paths/checksums, custody, owner, deadline and absence-verification plan
+outside Git. On cancellation or successful final postflight, apply the approved
+disposition immediately; an incident needs a separate retention decision before
+expiry, never a retroactive waiver. Dedicated database credentials expire with
+this session and are removed even if the unmounted image remains eligible.
+
+If certification passes and retention permits, **separate** future proposals
+may reserve 45 minutes for a read-only V16-only linked dry run, then 60 minutes
+for a separately approved migration/postflight, plus 30 minutes for disposition.
+For the example, next-day 17:30–18:15 / 18:30–19:30 / 19:30–20:00 leaves at
+least 45 minutes before a 20:45 earliest retention cutoff. Recompute against the
+actual capture start/deadline, current history and drift; no stage inherits
+authorization, and no migration starts without sufficient postflight time.
+
+#### Fresh private credential-helper specification
+
+Prepare only after that dated authorization: a new owner-only external workdir
+and unique window-scoped Keychain service/account (never reuse Issue #195
+credentials). Verify helper source/checksum before use. A template-only hidden
+prompt must first validate the passwordless target parameters/approved Dashboard
+placeholder (decode the placeholder exactly once), exact project username,
+official IPv4 Session pooler, port 5432 and `/postgres`. Add only the official
+trusted CA with `verify-full` and minimum TLS 1.2. Report component names only.
+
+Then read the existing database password separately from `/dev/tty` with echo
+disabled and restoration of terminal state on every exit/signal. Use the
+reviewed native Security-framework generic-password API, preserving exact UTF-8
+bytes and removing only the prompt's final line terminator, not whitespace or
+Unicode. Reject empty input. Never put passwords in shell history, arguments,
+clipboard output, URLs, logs, unencrypted files or repository content. Reject
+duplicate items; validate a fresh replacement's exact read-back before any
+approved old-item disposition. No `security -w` 128-byte prompt, `-A`, `-T`,
+broad ACLs or password reset. Test dedicated synthetic items first (>128 bytes,
+reserved/Unicode/whitespace values, incorrect value, duplicate and cancellation)
+and verify their removal without inspecting unrelated items.
+
+The launcher retrieves only the dedicated password into process memory and the
+reviewed child environment, separates non-secret connection parameters, suppresses
+sensitive child output and disables shell tracing/core dumps. Preserve the
+validated AES-256 image-key normalization procedure, owner-only encrypted storage,
+FileVault, wrong-key rejection and independent read-only remount. Record only
+sanitized pass/fail evidence. Provide exact Terminal commands only after a fresh
+helper exists and has passed these tests; this specification is not a command
+to authenticate now.

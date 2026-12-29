@@ -12,7 +12,7 @@ Production postflight acceptance recorded. Broader account-journey, recovery
 delivery, abuse-control and public-signup acceptance remains under #130;
 commercial hosting remains #184.
 
-The next isolated branch adds the default `post-repair-v15` recovery profile:
+PR #207 adds the default `post-repair-v15` recovery profile:
 exactly 17 migrations, V16 absent, the hash-pinned repaired deletion-function
 body and frozen ownership/signature/search-path/effective ACL contract.
 Explicit `pre-repair-v15` retains historical 16-migration rehearsal coverage;
@@ -21,9 +21,24 @@ missing/extra/duplicate versions, mismatched profiles, altered function/security
 contracts and corrupt checksums. The local V16 rehearsal reproduces the actual
 post-repair order, proves ordinary push rejects the earlier missing V16, and
 proves `--include-all` lists and applies only V16 while retaining the repaired
-deletion function. These branch changes are unmerged engineering evidence.
-They do not provide fresh Production recovery certification or authorize
+deletion function. These changes are engineering evidence; consult PR #207 for
+its exact merge/check state. They do not provide fresh Production recovery certification or authorize
 Production authentication, a linked dry run, or V16 execution.
+
+PR #207's independent-review corrections require the explicit local-reset guard
+and strict arguments before V16 rehearsal mutation. New format-2 manifests must
+name synthetic or Production provenance; only explicit historical-profile
+selection permits unclassified format-1 artifacts. All source evidence is now
+inside one repeatable-read read-only transaction. The separate dump processes
+do not share a snapshot: matching counts cannot rule out concurrent changes.
+The rollout authority records that limit, the unsigned recovery-only proposal,
+150-minute planning budget, fresh private-helper specification and retention
+boundaries. No current recovery artifact or hosted-stage approval is claimed.
+
+The unchanged reliability suite's first PR #207 quality attempt timed out at
+`networkidle` on `/upload`; one unchanged retry and local smoke/average stages
+passed. The original failure remains tracked under #130. It is not erased by
+green CI and no timeout/assertion change is part of this recovery work.
 
 **December 28 Issue #195 Production repair rollout:** Founder authorization
 named canonical `main` `5652a7811263d9c3176361e227f9e72a461481d6`, the
