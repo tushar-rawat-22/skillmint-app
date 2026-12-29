@@ -86,11 +86,20 @@ jobs:
           echo "$CLI_PREFIX/node_modules/.bin" >> "$GITHUB_PATH"
           test "$("$CLI_PREFIX/node_modules/.bin/supabase" --version)" = "2.109.1"
 
+      - name: Start isolated local Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Reserve the fixed database port before random-port TCP fixtures.
+          # Never kill an unexpected listener to manufacture a passing runner.
+          if ! supabase start; then
+            ss -ltnp 'sport = :54322'
+            docker ps --format '{{.Names}} {{.Ports}}'
+            exit 1
+          fi
+
       - name: Verify recovery dump transport rejects invalid TLS
         run: node scripts/production-logical-recovery-drill.mjs --transport-test
-
-      - name: Start isolated local Supabase
-        run: supabase start
 
       - name: Reset isolated target to exact applied Production history
         run: supabase db reset --local --no-seed --version 20260912001400
