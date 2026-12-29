@@ -649,7 +649,9 @@ behavior still prevents an unconditional concurrent-DDL guarantee. Independent
 operator evidence of **no schema/function/role/membership/GRANT/REVOKE/default-
 privilege DDL across all components, including provider jobs**, remains required.
 Before/after catalog hashes are drift tripwires, not proof against transient
-DDL. A signed window or an evidence-reference string alone does not establish
+DDL. The post-capture observer uses its own explicit repeatable-read read-only
+transaction: it must see a fresh view rather than import the captured snapshot.
+A signed window or an evidence-reference string alone does not establish
 that freeze. If it cannot be evidenced, certification remains BLOCKED.
 
 **Global roles.** `pg_dumpall` has no shared-snapshot option. Format 3 therefore

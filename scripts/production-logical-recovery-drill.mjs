@@ -313,6 +313,15 @@ async function readSourceEvidence(client, { existingTransaction = false } = {}) 
   }
 }
 
+async function readDriftEvidence(client) {
+  // Deliberately fresh, not imported: this is a post-capture drift tripwire,
+  // not the snapshot-bound source inventory used to certify the dump.
+  await client.query("begin isolation level repeatable read read only");
+  try {
+    return { roles: await roleEvidence(client), catalog: await publicCatalog(client) };
+  } finally { await client.query("rollback"); }
+}
+
 function assertExpectedSource(evidence) {
   assert.deepEqual(evidence.migrations, expectedMigrations(), "production_migration_history_drift");
   assert.deepEqual(evidence.public_tables, EXPECTED_PUBLIC_TABLES, "production_public_table_catalog_drift");
@@ -467,8 +476,9 @@ async function dump(client, connection, directory, options = {}) {
     observer.on("error", () => {});
     await observer.connect();
     try {
-      assert.equal(digest(await roleEvidence(observer)), digest(roles), "snapshot_global_role_drift");
-      assert.equal(digest(await publicCatalog(observer)), digest(source.public_catalog), "snapshot_catalog_drift");
+      const observed = await readDriftEvidence(observer);
+      assert.equal(digest(observed.roles), digest(roles), "snapshot_global_role_drift");
+      assert.equal(digest(observed.catalog), digest(source.public_catalog), "snapshot_catalog_drift");
     } finally { await observer.end(); }
     return source;
   }, { timeoutMs: options.timeoutMs ?? 600000 });
@@ -967,6 +977,18 @@ async function selfTest() {
     return { rows: [] };
   } }), /synthetic_source_failure/u);
   assert.deepEqual(failedQueries, ["begin isolation level repeatable read read only", "select version::text from supabase_migrations.schema_migrations order by version", "rollback"]);
+  const driftQueries = [];
+  await readDriftEvidence({ query: async (sql) => { driftQueries.push(sql); return { rows: [] }; } });
+  assert.equal(driftQueries[0], "begin isolation level repeatable read read only");
+  assert.equal(driftQueries.at(-1), "rollback");
+  const failedDriftQueries = [];
+  await assert.rejects(() => readDriftEvidence({ query: async (sql) => {
+    failedDriftQueries.push(sql);
+    if (sql.includes("from pg_catalog.pg_roles")) throw new Error("synthetic_drift_inventory_failure");
+    return { rows: [] };
+  } }), /synthetic_drift_inventory_failure/u);
+  assert.equal(failedDriftQueries[0], "begin isolation level repeatable read read only");
+  assert.equal(failedDriftQueries.at(-1), "rollback");
   assert.equal(EXPECTED_PUBLIC_TABLES.length, 14);
   assert.throws(
     () => assertProductionConnection("not-a-database-url", "synthetic-password"),
