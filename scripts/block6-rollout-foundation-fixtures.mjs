@@ -237,7 +237,7 @@ const migrations = [
     source: "supabase/schema_v14_1_account_deletion_recruiter_cleanup.sql",
     migration: "supabase/migrations/20261210171711_restore_v11_account_deletion_cleanup.sql",
     hash: "ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74",
-    classification: "pending_account_deletion_recruiter_cleanup",
+    classification: appliedClassification,
   },
 ];
 

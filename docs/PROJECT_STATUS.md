@@ -1,6 +1,38 @@
 # SkillMint Project Status
 
-**Last updated:** December 24, 2026 (current recovery-transport and dependency-security addenda; historical engineering checkpoints below retained)
+**Last updated:** December 28, 2026 (Issue #195 Production repair rollout; historical engineering checkpoints below retained)
+
+**December 28 Issue #195 Production repair rollout:** Founder authorization
+named canonical `main` `5652a7811263d9c3176361e227f9e72a461481d6`, the
+`skillmint-beta` target, operator/recovery owner, bounded maintenance window,
+and exactly migration `20261210171711_restore_v11_account_deletion_cleanup.sql`
+at SHA-256
+`ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74`.
+Pinned Supabase CLI `2.109.1` linked only the manifest-generated disposable
+workdir. The immediate dry run listed that repair alone, with V16, roles,
+seeds, environment files, and credentials excluded. The legitimate migration
+mechanism applied the repair and inserted its existing repository version.
+
+Fresh independent history now contains exactly 17 entries: V1–V15 plus the
+repair once. V16 remains absent and unauthorized. Rollback-contained Production
+postflight passed the frozen function signature, `postgres` ownership,
+`SECURITY DEFINER`, `search_path=pg_catalog`, service-role-only execution,
+V14 lifecycle preservation, both restored V11 cleanup/absence branches, RLS,
+Account A/B isolation, recruiter/candidate ownership, retry convergence,
+fail-closed partial deletion, and zero persistent synthetic rows. The canonical
+application release remained `READY` and returned HTTP 200 with valid TLS.
+
+The CLI returned success but emitted a non-fatal post-commit catalog-cache
+warning because its internal pg-delta runtime could not read a temporary CA
+path. Independent migration history and the database postflight both passed;
+no retry or migration-history repair was performed. The December 27 encrypted
+recovery artifact reverified at its recorded checksum and was then deleted with
+its dedicated image key and helpers under the founder-approved retention
+procedure. The temporary Production password, operator workdir, link metadata,
+and execution helpers were also removed and verified absent. Issue #195 remains
+open pending review of this unmerged evidence update and final issue acceptance;
+this rollout does not authorize V16, public signup, paid launch, or another
+Production mutation.
 
 **December 24 recovery-transport correction (PR #205):** Review of pinned
 Supabase CLI `2.109.1` confirmed that its containerized `pg_dump` boundary does
@@ -56,9 +88,9 @@ approved rollout and acceptance.
 
 **December 10 release truth:** Canonical GitHub `main` is `adf6a8f1e026f827d2cf9bc2075b3ccef24f5fa0`, the merge commit for PR #200. The exact-head `CI` and `Public OAuth contract` push workflows passed, and GitHub reports a successful Vercel deployment status for that SHA. This is repository and deployment-status evidence, not a fresh authenticated Production journey or provider-health claim. PR #197 remains an unmerged draft based on `833f905`; its November wording is historical and is not current authority.
 
-**Issue #195 account-deletion blocker:** Merged regression-first engineering includes CLI-generated forward migration `20261210171711_restore_v11_account_deletion_cleanup.sql`, SHA-256 `ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74`. It restores only the V11 recruiter role-map and candidate-review cleanup and `verified_absent` branches omitted by V14, while preserving V14 lifecycle cleanup, the frozen return signature, owner, safe search path, grants, HTTP contract, Auth ordering, and owner isolation. Production migration remains unapplied, no real data or identity was deleted, and the confirmed Production function-coverage defect remains a launch blocker.
+**Issue #195 account-deletion status:** Merged regression-first engineering includes CLI-generated forward migration `20261210171711_restore_v11_account_deletion_cleanup.sql`, SHA-256 `ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74`. It restores only the V11 recruiter role-map and candidate-review cleanup and `verified_absent` branches omitted by V14, while preserving V14 lifecycle cleanup, the frozen return signature, owner, safe search path, grants, HTTP contract, Auth ordering, and owner isolation. The Production migration is applied and passed the bounded catalog and behavior postflight. No real data or identity was deleted. Issue #195 remains open for evidence review and final acceptance rather than for an unapplied schema repair.
 
-V16 remains pending and unauthorized. Because the CLI-generated Issue #195 migration sorts after V16, any ordinary remote apply-all operation would include V16 and is forbidden. A future repair rollout needs explicit founder approval plus a separately reviewed one-migration operator procedure whose dry run proves V16 is excluded, along with a named operator, maintenance window, fresh read-only target/history preflight, current recovery evidence, and exact postflight catalog and behavior checks. Merge or application deployment alone does not apply this migration or clear Issue #195.
+V16 remains pending and unauthorized. Because it is now the earlier missing migration, any future V16 rollout requires a separate reviewed `--include-all` inventory and dry run that list V16 alone, fresh recovery evidence, and new founder authorization. The Issue #195 approval cannot be reused for V16 or any other hosted mutation.
 
 **December 17 reconciliation:** PR #201 is merged and the application deployment is `READY`; its migration remains repository-only. Fresh read-only Supabase evidence reconfirmed `skillmint-beta` healthy, exact migration history through V15, and both V16 and the Issue #195 repair absent. The merged implementation contains a manifest-driven disposable-workdir rehearsal that excludes V16 and an updated V1–V15 recovery harness. Production-linked dry run, fresh encrypted Production recovery capture and isolated restore, named operator/window/recovery owner, and founder migration approval remain absent.
 

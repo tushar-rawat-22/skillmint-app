@@ -1,14 +1,14 @@
 # Production Schema Rollout Authority
 
-**Current decision:** `V1–V15 VERIFIED; V16 AND ISSUE #195 REPAIR NOT AUTHORIZED` — both migrations remain repository-pending and unapplied; the account-deletion defect remains a launch blocker; SkillMint is launched with controlled account admission
+**Current decision:** `V1–V15 AND ISSUE #195 REPAIR VERIFIED; V16 NOT AUTHORIZED` — the account-deletion repair is applied and postflight-verified; V16 remains repository-pending and unapplied; SkillMint remains launched with controlled account admission
 
-This is the current authority for SkillMint Production schema rollout. No separately verified dated approval authorizes V16 or the Issue #195 repair in Production. This document records technical prerequisites; satisfying them does not grant execution authority. Any future approval must identify exactly one reviewed artifact and merged `main` SHA, the Production target, operator and maintenance window, abort/recovery contract, and required postflight. It must not authorize any other migration, analytics activation, hosted Auth changes, SMTP, domains, billing, or ungated account provisioning.
+This is the current authority for SkillMint Production schema rollout. The dated December 28 founder approval authorized and completed exactly the Issue #195 repair; it does not authorize V16 or another Production mutation. Any future approval must identify exactly one reviewed artifact and merged `main` SHA, the Production target, operator and maintenance window, abort/recovery contract, and required postflight. It must not authorize any other migration, analytics activation, hosted Auth changes, SMTP, domains, billing, or ungated account provisioning.
 
-The Issue #195 repair is timestamped after V16. A normal apply-all or remote push would therefore apply unauthorized V16 before the repair. Do not use that path. Merging the repair PR does not authorize either migration and cannot be followed by Production execution until the founder separately approves a reviewed one-migration operator procedure that excludes V16, fresh read-only preflight, current recovery evidence, and exact postflight.
+The Issue #195 repair is timestamped after V16. The reviewed disposable workdir supplied the 16 already-applied migrations plus only the repair, allowing the repair to be applied without V16. V16 is now the earlier missing migration. Do not use a normal push for V16: it requires a separately reviewed `--include-all` inventory and dry run that list V16 alone, fresh recovery evidence, and new founder approval.
 
 ## Latest connected Production evidence
 
-Fresh read-only evidence dated December 16, 2026 reconfirms the canonical Supabase project `skillmint-beta` as `ACTIVE_HEALTHY` with this Production migration history. It reconfirms both pending versions absent. Catalog inspection returned the exact frozen `prepare_account_deletion(uuid)` result type, owner `postgres`, `SECURITY DEFINER`, `search_path=pg_catalog`, denied `PUBLIC`/`anon`/`authenticated` execution, allowed `service_role` execution, present V14 lifecycle cleanup, and absent recruiter-map/candidate-review branches. No user rows or secrets were read.
+Fresh evidence dated December 28, 2026 reconfirms the canonical Supabase project `skillmint-beta` as `ACTIVE_HEALTHY` with this Production migration history. V16 remains absent and the Issue #195 repair is present once. Catalog and rollback-contained behavior inspection returned the exact frozen `prepare_account_deletion(uuid)` result type, owner `postgres`, `SECURITY DEFINER`, `search_path=pg_catalog`, denied `PUBLIC`/`anon`/`authenticated` execution, allowed `service_role` execution, present V14 lifecycle cleanup, restored recruiter-map/candidate-review branches, cross-account isolation, retry convergence, fail-closed partial deletion, and zero synthetic residue. No real user or identity was deleted.
 
 1. `20260723000100`
 2. `20260723000200`
@@ -26,8 +26,9 @@ Fresh read-only evidence dated December 16, 2026 reconfirms the canonical Supaba
 14. `20260911001300`
 15. `20260911001350`
 16. `20260912001400`
+17. `20261210171711`
 
-Production migration history is reconciled through **V15**, including the later-timestamped V14 candidate lifecycle migration. V10–V12 were applied during the September 2 maintenance window; V13 was applied later as the access-request release; V15 was applied during the bounded OAuth deletion rollout; V14 was subsequently applied and catalog-verified. V16 and the Issue #195 repair remain unapplied:
+Production migration history is reconciled through **V15 plus the Issue #195 repair**, including the later-timestamped V14 candidate lifecycle migration. V10–V12 were applied during the September 2 maintenance window; V13 was applied later as the access-request release; V15 was applied during the bounded OAuth deletion rollout; V14 was subsequently applied and catalog-verified. V16 remains unapplied:
 
 - `20260823001000_schema_v10_two_sided_beta_foundation.sql`
 - `20260823001100_schema_v11_recruiter_evidence_review.sql`
@@ -36,7 +37,7 @@ Production migration history is reconciled through **V15**, including the later-
 - `20260911001350_schema_v15_oauth_deletion_reauthentication.sql` — applied and catalog-verified in Production
 - `20260912001400_schema_v14_candidate_job_lifecycle.sql` — applied and catalog-verified in Production
 - `20261013184117_proof_brief_share_expiry.sql` — repository-pending and unapplied
-- `20261210171711_restore_v11_account_deletion_cleanup.sql` — repository-pending, unapplied, and blocked by the V16 ordering conflict
+- `20261210171711_restore_v11_account_deletion_cleanup.sql` — applied and catalog/behavior-verified in Production on December 28
 
 The same recorded lineage contains fourteen ordinary `public` tables: the seven V1–V9 tables plus `account_personas`, `proof_briefs`, `recruiter_role_evidence_maps`, `candidate_evidence_reviews`, `access_requests`, `oauth_deletion_reauth_intents`, and `candidate_job_lifecycle`. The connected inspection recorded every ordinary `public` table with RLS enabled and `analytics_events` as force-RLS with no authenticated table access.
 
@@ -62,7 +63,7 @@ No backup contents, credentials, row contents, or user identifiers were recorded
 
 ## Source of truth
 
-Before rollout work, fetch current `main` and re-read `supabase/migrations/manifest.json`. The manifest is authoritative for migration file order, paths, and hashes. Its `generated_for.production` metadata is reconciled to connected Production history: V1–V15, including V14, are verified as applied in timestamp order; V16 and the Issue #195 repair are pending.
+Before rollout work, fetch current `main` and re-read `supabase/migrations/manifest.json`. The manifest is authoritative for migration file order, paths, and hashes. Its `generated_for.production` metadata is reconciled to connected Production history: V1–V15, including V14, and the Issue #195 repair are verified as applied; only V16 is pending.
 
 If migration order/hashes, connected Production evidence, and this authority disagree, stop before any Production write.
 
@@ -87,7 +88,7 @@ The repository manifest currently defines this exact ordered chain:
 17. `20261013184117_proof_brief_share_expiry.sql`
 18. `20261210171711_restore_v11_account_deletion_cleanup.sql`
 
-Production is reconciled through V15, including V14. V16 and the Issue #195 repair are pending, and neither is authorized. The Issue #195 repair cannot use the normal ordered apply-all path because that would execute V16 first. No applied migration may be edited in place. Any later schema execution requires a reviewed forward migration, fresh rollout evidence, and its own approval.
+Production is reconciled through V15, including V14, plus the Issue #195 repair. V16 is pending and unauthorized. Because V16 is now an earlier missing migration, a future rollout requires an explicit `--include-all` inventory/dry run that lists only V16. No applied migration may be edited in place. Any later schema execution requires fresh rollout evidence and its own approval.
 
 Provider signup, analytics activation, invitations, hosted Auth changes, SMTP, domains, billing, and account-level provider configuration remain separately controlled.
 
@@ -179,18 +180,51 @@ The dump covers roles, database schemas/data, Auth database rows, Storage databa
 
 This backup certification expires at `2026-10-21T11:14:05Z`. If V16 is not separately authorized by then, create and certify a fresh backup before any rollout. After successful postflight or cancellation, delete the encrypted image and Keychain item within 24 hours under the private retention record.
 
+### December 27–28, 2026 Issue #195 recovery and rollout record
+
+A fresh encrypted logical capture passed checksum verification, independent
+read-only remount, isolated PostgreSQL restore, catalog and migration-history
+reconciliation, ownership, effective ACL, RLS, and Issue #195 object recovery
+checks on December 27. The December 28 founder approval relied on that still
+eligible checkpoint and named the exact canonical `main`, target, migration,
+hash, operator/recovery owner, maintenance window, abort conditions, and
+postflight.
+
+Pinned Supabase CLI `2.109.1` linked only the manifest-generated disposable
+workdir. The immediate dry run listed exactly
+`20261210171711_restore_v11_account_deletion_cleanup.sql`; V16, roles, seeds,
+environment files, and credentials were absent. The legitimate migration
+mechanism applied that file and recorded version `20261210171711`. The CLI then
+reported a non-fatal catalog-cache warning because its internal pg-delta
+runtime could not read a temporary CA path. Independent migration history and
+database postflight passed, so no retry or history repair was attempted.
+
+Postflight verified 17 history rows with the repair once and V16 absent; the
+frozen function signature, owner, `SECURITY DEFINER`, safe search path, and
+service-role-only execution; V14 lifecycle logic; both restored V11 cleanup and
+absence branches; all-public-table RLS; Account A/B isolation; retry
+convergence; fail-closed partial deletion; and zero persistent synthetic rows.
+The exact canonical application deployment remained `READY` and returned HTTP
+200 with valid TLS.
+
+Immediately before disposal, the encrypted artifact was unmounted, owner-only,
+and matched its private recorded checksum. After successful postflight, the
+artifact, dedicated image key, temporary database password, helpers, operator
+workdir, and link metadata were deleted and verified absent under the approved
+retention procedure. This recovery checkpoint cannot be reused for V16.
+
 ## Production rollout gate result
 
 | Control | Current verified state | Gate |
 | --- | --- | --- |
-| Migration history | Exact connected Production history through V15, including V14; V16 and the Issue #195 repair repository-pending | **BLOCKED FOR EXECUTION**; normal ordered apply-all would run unauthorized V16 first |
+| Migration history | Exact connected Production history through V15, including V14, plus the Issue #195 repair once; V16 absent | **ISSUE #195 PASSED**; V16 remains separately blocked and requires explicit `--include-all` review |
 | Public ordinary tables | Fourteen expected lineage tables with RLS | **PASSED** |
 | Public table ACLs | Direct and effective RLS/column/function privilege probes | **PASSED**; no anonymous table access or authenticated write path to the four new tables |
 | `public.rls_auto_enable()` | Present; owner `postgres`; `SECURITY DEFINER`; `search_path=pg_catalog` | **PASSED** |
 | Event trigger | `ensure_rls`, enabled on `ddl_command_end` for `CREATE TABLE`, `CREATE TABLE AS`, `SELECT INTO` | **PASSED** |
-| Isolated migration rehearsal | Merged PR #201 passed exact-head replay and account-deletion regression coverage for the eighteenth repository migration | **MERGED ENGINEERING EVIDENCE ONLY**; separate Production approval and a V16-excluding operator procedure are still required |
+| Isolated migration rehearsal | Merged PR #201 passed exact-head replay and account-deletion regression coverage; the December 28 operator workdir and linked dry run excluded V16 | **PASSED AND EXECUTED FOR ISSUE #195 ONLY** |
 | Lock/timing rehearsal | Bounded lock failure/recovery passed; real-host representative V10→V12 completed in 2.66s | **PASSED**; Production statements ran under the reviewed lock and statement limits |
-| Backups/recovery | The October 14 logical backup was checksum-verified and restored into isolated PostgreSQL 17.11 on October 15 | **EXPIRED**; fresh recovery evidence is required before either pending migration; full-service/provider restore remains unproved |
+| Backups/recovery | The December 27 logical capture was checksum-verified and restored locally; it was disposed with its key after successful December 28 postflight | **PASSED FOR ISSUE #195, THEN DISPOSED**; fresh recovery evidence is required before V16; full-service/provider restore remains unproved |
 | Persona authority | Authenticated persona writes absent; service assignment preserved; identity immutable | **PASSED** |
 | Proof Brief and recruiter-review boundaries | Publish/revoke/review/feedback, cross-owner denials, and deletion cascades | **PASSED** in rollback-bound Production postflight |
 | Hosted Auth/security | Signup disabled; email login remains enabled; email confirmation disabled | **PASSED for fail-closed admission**; not sufficient for external email/password beta |
@@ -273,20 +307,20 @@ At that time, controlled beta remained **CLOSED** after schema postflight until 
 
 ## V16 independent execution gate
 
-V14 and V15 are applied and catalog-verified. V16 and the Issue #195 repair remain **unapplied to Production and unauthorized**. The Issue #195 ordering hold blocks the normal migration path. PR merge or application deployment does not authorize schema execution.
+V14, V15, and the Issue #195 repair are applied and catalog-verified. V16 remains **unapplied to Production and unauthorized**. Because it is now the earlier missing migration, the normal migration path remains blocked. PR merge or application deployment does not authorize schema execution.
 
 Before seeking separate exact-version V16 approval, require:
 
 1. the exact merged `main` SHA and V16 SHA-256 to match the reviewed manifest and both byte-identical SQL copies;
 2. a read-only Production preflight confirming the exact target, history through V15 including V14, V16 absent, both current function definitions/owners/search paths/grants, no unexpected drift, and the count and age distribution of active unrevoked `LINK_ONLY` shares without exposing tokens or candidate data;
 3. exact-head `quality`, OAuth, CodeQL, READY Preview, isolated V1–V16 replay/idempotency, bounded lock recovery, and database tests for fresh, exact-boundary, expired, revoked, replaced, malformed, cross-owner, deletion, and transactional race behavior;
-4. closure of the Issue #195 ordering hold, followed by a pinned Supabase CLI `2.109.1` dry run proving V16 is the only pending version; never use a transport that invents a timestamp or marks unapplied SQL as applied;
+4. a pinned Supabase CLI `2.109.1` `--include-all` inventory and dry run proving V16 is the only pending version; never use a transport that invents a timestamp or marks unapplied SQL as applied;
 5. a dated approval naming the exact artifact, target, operator/window, abort thresholds, and recovery owner; and
 6. postflight proving the exact history, both function definitions, owners, search paths and grants, expiry behavior, unchanged allowlisted projection, zero unexpected versions, and zero durable synthetic rows.
 
 V16 is transactional and changes only two function definitions plus their grants/comments. Before execution, the operator must record that a pre-commit error rolls the transaction back; after commit, containment is to stop promotion and direct traffic as needed, then use a reviewed forward repair or the verified backup/isolated-restore procedure. Do not restore the indefinite-share definitions merely to make the UI green, and do not treat an older Vercel deployment as a database rollback.
 
-Even if every prerequisite passes, this document does not authorize execution. V16 Production application requires the separate dated approval above after the Issue #195 repair is independently resolved and catalog-verified. This schema gate does not open signup or public OAuth; #130 continues to govern admission and launch quality.
+Even if every prerequisite passes, this document does not authorize execution. V16 Production application requires a new separate dated approval; the now-resolved Issue #195 approval cannot be reused. This schema gate does not open signup or public OAuth; #130 continues to govern admission and launch quality.
 
 ### Tested recovery and forward-repair runbook
 

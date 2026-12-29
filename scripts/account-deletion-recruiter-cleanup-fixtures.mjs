@@ -34,13 +34,13 @@ assert.deepEqual(
     source_path: sourcePath,
     migration_path: migrationPath,
     sha256: expectedHash,
-    rollout_classification: "pending_account_deletion_recruiter_cleanup",
+    rollout_classification: "existing_production_migration_history_verified",
   },
 );
 assert.deepEqual(
   manifest.generated_for.production.pending_execution,
-  ["20261013184117", version],
-  "pending migrations must remain in timestamp order",
+  ["20261013184117"],
+  "only V16 may remain pending after repair verification",
 );
 assert.ok(
   manifest.generated_for.empty_isolated_project.apply_in_order.indexOf(version) >
@@ -124,11 +124,11 @@ for (const required of [
   "Issue #195",
   "founder approval",
   "V16",
-  "Production migration remains unapplied",
+  "Production migration is applied",
   "disposable workdir",
   "db push --dry-run --linked --workdir <disposable-workdir>",
   "must list exactly `20261210171711_restore_v11_account_deletion_cleanup.sql`",
-  "these instructions do not authorize running it",
+  "V16 remains absent and unauthorized",
 ]) {
   assert.ok(docs.includes(required), `documentation is missing ${required}`);
 }

@@ -41,8 +41,10 @@ function readManifest() {
 function rolloutEntries() {
   const manifest = readManifest();
   const applied = manifest.ordered_migrations.filter(
-    (entry) => entry.rollout_classification ===
-      "existing_production_migration_history_verified",
+    (entry) =>
+      entry.version !== REPAIR_VERSION &&
+      entry.rollout_classification ===
+        "existing_production_migration_history_verified",
   );
   const repair = manifest.ordered_migrations.find(
     (entry) => entry.version === REPAIR_VERSION,
@@ -56,7 +58,7 @@ function rolloutEntries() {
   assert.equal(repair?.sha256, EXPECTED_REPAIR_HASH, "repair manifest hash drifted");
   assert.equal(
     repair?.rollout_classification,
-    "pending_account_deletion_recruiter_cleanup",
+    "existing_production_migration_history_verified",
     "repair classification drifted",
   );
   assert.equal(
@@ -66,7 +68,7 @@ function rolloutEntries() {
   );
   assert.deepEqual(
     manifest.generated_for.production.pending_execution,
-    [EXCLUDED_V16_VERSION, REPAIR_VERSION],
+    [EXCLUDED_V16_VERSION],
     "repository pending order drifted",
   );
 

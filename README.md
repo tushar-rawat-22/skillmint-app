@@ -14,13 +14,16 @@ self-signup is disabled, Request Access does not create an account, and the
 authenticated Candidate and Recruiter workspaces are available only to
 admitted accounts.
 
-Release status as of December 17, 2026: PR #201 is merged and its application
-commit is deployed, but Production database history remains verified only
-through V15. V16 and the Issue #195 account-deletion repair remain unapplied and
-unauthorized, so Issue #195 stays open and Production account deletion remains a
-launch blocker. Public signup remains controlled under issue #130, and paid
-commercial launch remains blocked on the zero-cash hosting decision in issue
-#184.
+Release status as of December 28, 2026: the Issue #195 repair migration is
+applied and catalog/behavior-verified in Production at its reviewed SHA-256.
+Production history contains 17 entries: V1–V15 plus the repair exactly once;
+V16 remains absent and unauthorized. The rollback-contained postflight left no
+synthetic rows, and the verified private recovery artifact and dedicated
+credentials were removed under the approved retention procedure. Issue #195
+remains open until this evidence is reviewed and the remaining operational
+acceptance is recorded. Public signup remains controlled under issue #130, and
+paid commercial launch remains blocked on the zero-cash hosting decision in
+issue #184.
 
 ## Why I built it
 
