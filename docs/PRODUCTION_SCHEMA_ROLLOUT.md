@@ -324,16 +324,21 @@ Even if every prerequisite passes, this document does not authorize execution. V
 
 ### Tested recovery and forward-repair runbook
 
-These V16 steps are suspended while the Issue #195 sequencing hold remains open.
+The Issue #195 repair is complete. These V16 steps remain blocked on a fresh
+post-repair recovery certification and separate stage-specific founder
+approvals.
 
 1. Before the window, reverify canonical `main`, target identity, remote history, V16 absence/hash, active-share aggregate, a fresh recovery artifact and every component checksum, retention deadline, free disk space, operator, recovery owner, and observability.
-2. After the Issue #195 repair is independently applied and catalog-verified under its own approval, require the pinned CLI dry run to list only V16 and no seed. Do not execute if any evidence has changed or expired.
+2. Require exact 17-version history including the Issue #195 repair, then require the pinned CLI `--include-all` dry run to list only V16 and no seed. Do not execute if any evidence has changed or expired.
 3. If execution is authorized, apply only the exact V16 artifact under the reviewed transaction/lock/statement bounds. A pre-commit failure must leave history and both function definitions unchanged.
 4. Immediately postflight the exact migration history, definitions, owners, search paths, grants, expiry boundary, unchanged RPC projection, current-share behavior, and absence of durable synthetic rows. Do not promote or widen admission while postflight is incomplete.
 5. If post-commit behavior is wrong, contain the affected sharing/review path and prepare a reviewed forward-only repair. Do not edit migration history, restore indefinite sharing merely to clear a UI failure, or assume a code rollback reverses the database.
 6. Restore only by incident decision into a freshly isolated PostgreSQL 17/Supabase environment first: verify checksums, restore roles/schema/data in one fail-fast transaction, recreate the migration-history target before its COPY, normalize API-role ACLs, recreate `ensure_rls`, and compare counts plus catalog fingerprints before considering any Production recovery plan.
 
-Measured database restore time is approximately 0.41 seconds on the disposable local host. That is not a full-service recovery-time objective: credential re-establishment, hosted Auth/provider configuration, Storage object transfer, Edge Functions, Vercel, DNS, traffic handling, and operational decision time were not restored or timed. Recovery point is the October 14 capture; later writes would not be present.
+The historical October database restore measured approximately 0.41 seconds.
+That artifact and the later December checkpoints are disposed or expired and
+cannot support V16. A new recovery point is required. Full-service recovery
+time, provider configuration and external Storage bytes remain separate gates.
 
 ### Unsigned V16 authorization record
 
@@ -352,7 +357,90 @@ This record is deliberately incomplete and confers no authority:
 | Recovery artifact | October 14 encrypted logical backup; certification expires `2026-10-21T11:14:05Z` |
 | Required approver | Founder or separately delegated release authority; name, decision, date, and scope required |
 
-Technical readiness is **BLOCKED — NOT READY FOR PRODUCTION MIGRATION APPROVAL**. The connected target/history/catalog evidence is fresh, but the recorded recovery artifact expired, the updated recovery harness has only passed its non-destructive self-test, the protected disposable-workdir dry run still requires exact-head CI, and the Production-linked dry run, operator, window, recovery owner, and founder approval are absent. Merge-only review does not clear any of those gates.
+Technical readiness is **BLOCKED — NOT READY FOR PRODUCTION MIGRATION APPROVAL**.
+The December 28 repair checkpoint is complete, but no retained artifact can be
+reused. Fresh post-repair encrypted capture/restoration, read-only hosted
+preflight, linked V16-only dry run, operator/window/recovery owner and founder
+execution approval remain required. The December 29 work below is isolated
+engineering evidence and does not clear those gates.
+
+### December 29 post-repair recovery profile and V16 rehearsal
+
+PR #206 merged through protected `main` at
+`ff61db743534e439b3265fe249a397ff6ccb7326`; exact post-merge CI and OAuth passed,
+CodeQL passed, and Vercel Production is `READY` from that SHA. Issue #195 is
+closed with its bounded acceptance recorded. No Production database connection
+was made during this reconciliation.
+
+The recovery harness defaults to `post-repair-v15`, requiring exactly the 16
+historical versions plus `20261210171711`, with V16 absent. It verifies the full
+deletion-function body against the hash-pinned repair, the frozen result type,
+owner `postgres`, `SECURITY DEFINER`, `search_path=pg_catalog`, PUBLIC/anon/
+authenticated denial and service-role execution. The explicit
+`--recovery-profile pre-repair-v15` profile preserves historical 16-version
+restoration/rehearsal coverage; new captures reject it. Profile mismatch,
+missing/extra/duplicate migrations, body/ACL drift and checksum corruption fail
+closed. Synthetic exports are labeled as synthetic and require an empty local
+application/Auth fixture plus the local-reset guard.
+
+The isolated rehearsal starts through `20260912001400`, verifies the historical
+profile, applies the repair through the legitimate local CLI mechanism, then
+verifies the 17-version profile. From that state,
+`node scripts/proof-brief-share-expiry-migration-integration.mjs --post-repair-rollout`
+proves ordinary push rejects the earlier missing V16 and `--include-all`
+dry-run lists exactly `20261013184117_proof_brief_share_expiry.sql`. Local
+application yields all 18 exact versions and leaves the repaired deletion
+function unchanged. V16 replay, function/ACL rollback, 16 Proof Brief checks
+and 23 recruiter-evidence checks passed, including exact expiry boundaries,
+revocation/replacement, cross-owner denial and blocking-lock races. The repair
+and V16 SQL hashes remain respectively
+`ca0343893b9999bac1fec4386682e10d7afdc2dee2561fd510705e5ee3218b74` and
+`99166341fa448a69fdc4a13e03610a724e38eaeb3313e089828e5487d3a39d12`.
+
+For a future separately authorized operator stage, generate a new external
+workdir with `node scripts/proof-brief-share-expiry-migration-integration.mjs
+--prepare-v16 <absolute-nonexistent-path>`. Its manifest contains all 17 applied
+versions plus only V16 as pending. Source/migration hashes are checked; seeds,
+roles, environment files and credentials are absent. Reverify the exact
+target/history/security contract before any separately authorized linking.
+The eventual linked dry run must use pinned CLI `2.109.1`, `--include-all`, and
+list V16 alone. This document grants no hosted authority.
+
+The synthetic complete restore fixture must include the provider-style global
+`rls_auto_enable()` function and event trigger; repository V9 intentionally
+does not create absent drift. An incomplete empty fixture failed that unchanged
+gate. The fixture setup uses transaction-contained local role elevation for
+event-trigger creation and returns `postgres` to non-superuser state. This is
+synthetic recovery evidence only; no private artifact or Production data was
+read.
+
+The complete five-component synthetic export then restored successfully with
+the final harness: `SKILLMINT_SYNTHETIC_RECOVERY_DRILL=PASS`, profile
+`post-repair-v15`. Checksums, exact 17-version history, repaired function body,
+ownership, effective ACLs, event trigger, all-table RLS, row-count reconciliation
+and final non-superuser restore-role state passed. The disposable restore
+containers/workdir and exported synthetic fixtures were removed. This is local
+procedure proof; the fresh encrypted Production recovery gate remains open.
+
+### CLI 2.109.1 temporary CA-path warning
+
+The official [`v2.109.1` source](https://github.com/supabase/cli/tree/6d4c19870ed213ba7f682f117d0345c8a40bfa94)
+explains the December 28 post-commit warning. `apps/cli-go/internal/db/push/push.go`
+calls the best-effort catalog cache after `ApplyMigrations` succeeds and prints
+its error as a warning. `internal/gen/types/pgdelta_conn.go` writes a CA bundle
+and returns `/workspace/supabase/.temp/pgdelta/pgdelta-target-ca.crt`, but
+`internal/db/pgcache/cache.go` mounts only the Deno cache, omitting the workspace.
+The separate `internal/db/diff/pgdelta.go` exporter includes the workspace
+mount. `RunEdgeRuntimeScript` forwards only the supplied mounts.
+
+A disposable network-disabled container reproduced the inaccessible path with
+the cache mount shape and a successful read when the synthetic workspace was
+mounted read-only. This demonstrates the missing-mount mechanism; it does not
+claim a new hosted reproduction or an upstream fix. Keep TLS verification
+intact. Do not retry a committed migration or repair history because catalog
+caching warned. Verify history and security/behavior independently and escalate
+any substantive postflight failure under the incident procedure. A future
+operator must review the pinned CLI's cache warning disposition before approval.
 
 ## December 22–23 recovery checkpoint (PR #205 evidence)
 

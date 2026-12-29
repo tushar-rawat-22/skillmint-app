@@ -20,8 +20,10 @@ Production history contains 17 entries: V1–V15 plus the repair exactly once;
 V16 remains absent and unauthorized. The rollback-contained postflight left no
 synthetic rows, and the verified private recovery artifact and dedicated
 credentials were removed under the approved retention procedure. Issue #195
-remains open until this evidence is reviewed and the remaining operational
-acceptance is recorded. Public signup remains controlled under issue #130, and
+is closed after the evidence merged through PR #206 and its protected
+post-merge checks passed. The next V16 recovery profile and local rollout
+rehearsal are engineering preparation; fresh Production recovery certification
+and separate founder approvals remain required. Public signup remains controlled under issue #130, and
 paid commercial launch remains blocked on the zero-cash hosting decision in
 issue #184.
 

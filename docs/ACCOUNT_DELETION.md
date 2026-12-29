@@ -1,5 +1,22 @@
 # Account Deletion
 
+**December 29 closure:** [Issue #195](https://github.com/tushar-rawat-22/skillmint-app/issues/195#issuecomment-8176704136)
+is closed after the repair's bounded acceptance and the protected PR #206 merge
+at `ff61db743534e439b3265fe249a397ff6ccb7326`. Post-merge CI, OAuth and CodeQL
+passed, and Production deployment provenance matches that SHA. The December 28
+rollout/postflight below is completed evidence; references to then-pending
+review describe that dated checkpoint. Broader real account-deletion journeys
+and launch acceptance remain under #130.
+
+Future recovery uses the default `post-repair-v15` profile in
+`scripts/production-logical-recovery-drill.mjs`: exactly 17 migration versions,
+V16 absent, and the complete repaired deletion-function body, signature,
+ownership, search path and effective execute privileges. The explicit
+`--recovery-profile pre-repair-v15` option preserves historical restoration
+coverage and cannot be used for a new capture. Historical manifests cannot
+silently satisfy the current profile. V16 still requires fresh recovery
+certification and separate founder approval.
+
 > **Engineering status (July 13, 2026): CLOSED AND FROZEN.** The complete route, RLS, Auth, stale-token, concurrency, export, and cleanup lifecycle passed on the explicitly authorized isolated Supabase test project. Production was not contacted and production rollout remains pending.
 
 > **Phase 1A local extension (July 28, 2026): VERIFIED LOCALLY.** The V8 preparation result now includes the internal `active_resume_selections_deleted` count and exact absence verification. Clean local replay and transactional lifecycle probes passed; no hosted or Production account was touched.
