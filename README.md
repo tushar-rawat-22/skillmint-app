@@ -35,7 +35,9 @@ current and no V16 or hosted authentication approval is implied.
 
 The synchronized-recovery engineering branch replaces that multi-snapshot path
 for new captures with one exported read-only snapshot and explicit provider,
-sequence and DDL bounds. It is **unmerged engineering**, not Production recovery
+sequence and DDL bounds. Disposable restore workers are suppressed before backup
+SQL is loaded; this is not general network-egress isolation. It is **unmerged
+engineering**, not Production recovery
 certification. The December 30 approval does not transfer to this revised
 procedure; see the [revised recovery proposal](docs/PRODUCTION_SCHEMA_ROLLOUT.md#synchronized-recovery-engineering--pending-protected-review).
 

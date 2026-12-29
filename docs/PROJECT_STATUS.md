@@ -1,6 +1,6 @@
 # SkillMint Project Status
 
-**Last updated:** December 29, 2026 (Issue #195 closure and isolated V16 readiness; historical checkpoints retained)
+**Last updated:** December 30, 2026 (synchronized recovery engineering; historical checkpoints retained)
 
 **Synchronized recovery — unmerged engineering:** Canonical main was freshly
 verified as `10a6d53509e3fcdfba50f502eaab7ff4ab8aa47a`, the protected PR #207
@@ -11,6 +11,11 @@ claim global/provider or external-state recovery. Provider role baselines,
 managed/application catalogs, non-snapshot sequence allocation and remaining
 DDL/role-freeze evidence have explicit fail-closed bounds in the
 [revised rollout proposal](PRODUCTION_SCHEMA_ROLLOUT.md#synchronized-recovery-engineering--pending-protected-review).
+
+Disposable restoration additionally suppresses extension workers before loading
+backup SQL and verifies project-scoped cleanup before final PASS. This prevents
+background job replay; it does not certify arbitrary SQL or general network
+egress isolation. Those trust boundaries remain explicit in the proposal.
 
 No Production authentication, credential access or real capture occurred.
 The December 30 authorization does not transfer; fresh founder approval of the

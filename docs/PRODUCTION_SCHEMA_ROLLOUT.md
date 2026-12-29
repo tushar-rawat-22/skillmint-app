@@ -693,6 +693,32 @@ are **not** recovered. Restored Auth rows are not proof that email, OAuth,
 sessions or external delivery operate. Restored job metadata must never be run
 against real endpoints during a drill. Full-service recovery remains unproved.
 
+**Restore worker containment.** Database-only startup does not stop extension
+workers. Before any backup SQL is loaded, the harness verifies the newly created
+container's exact project label, sets `max_worker_processes=0` only in that
+disposable database, restarts it, and checks the effective value and a strict
+core-process allowlist. It rechecks after restoration. Both historical and new
+profiles receive this protection. A committed synthetic one-second cron job and
+HTTP request must remain unexecuted; exact canary IDs/objects are removed and
+catalog/roles/counts must return to the pre-canary baseline. The net allocator
+is later reconstructed from the source snapshot, not the canary's advance.
+
+Independent pinned-image testing observed zero cron effects, one retained
+request, zero responses and zero requests at the controlled endpoint. An internal
+Docker network blocked the controlled external/host probes but made the current
+Mac host-PostgreSQL transport unreachable, so it is not substituted silently.
+Worker suppression is **not general network-egress isolation**: ordinary bridge
+host/gateway access remains possible. Only trusted, reviewed dump SQL may be
+restored; arbitrary SQL or synchronous external-call containment is not certified.
+If broader isolation is required, stop for a separately reviewed transport design.
+See PostgreSQL [worker limits](https://www.postgresql.org/docs/17/runtime-config-resource.html)
+and Docker [internal networks](https://docs.docker.com/reference/cli/docker/network/create/).
+
+Final restore PASS is emitted only after successful shutdown and verified
+absence of the exact disposable project's labeled containers, volumes and
+networks. A stop/inspection failure retains the workdir for supervised custody
+resolution and fails the drill; unrelated resources are never removed.
+
 Independent review also found that deriving catalog namespaces from relations
 omitted function/type-only and empty schemas. Catalog scope now comes directly
 from the included namespaces. Synthetic fixtures check their owners and ACLs,
@@ -708,7 +734,7 @@ Official basis: PostgreSQL [exported snapshots](https://www.postgresql.org/docs/
 and [global objects](https://www.postgresql.org/docs/17/app-pg-dumpall.html);
 Supabase [backup/restore boundaries](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore).
 
-**Local engineering evidence (December 29).** The strict-TLS concurrent fixture
+**Local engineering evidence (December 29–30).** The strict-TLS concurrent fixture
 passed same-count updates, snapshot import into the actual dump subprocess,
 non-empty isolated data restoration and next-allocator verification. Truncate/
 rewrite lock failures, new-table/column-ACL/role drift, custom and prefixed roles,
@@ -763,7 +789,8 @@ exact-head CI, obtain fresh founder approval naming the merged commit and the
 digest of `[SHA256(harness), SHA256(recovery-snapshot.mjs)]` encoded as compact
 JSON. No existing window or credential transfers. Approval must explicitly
 accept the bounded sequence/provider/external scope and independently evidenced
-DDL/role freeze. Create a fresh private owner-only authority JSON outside Git:
+DDL/role freeze, plus the trusted-SQL/worker-suppression boundary above. Create a
+fresh private owner-only authority JSON outside Git:
 `scope: synchronized-recovery-only`, `procedure_sha256`, named `operator` and
 `recovery_owner`, ISO `start`/`end`/`retention_deadline` and
 `ddl_role_freeze_evidence` referencing the reviewed evidence. The harness checks

@@ -817,6 +817,79 @@ async function localEvidence() {
   }
 }
 
+function assertRestoreWorkers(evidence) {
+  assert.equal(evidence.max_worker_processes, "0", "restore_extension_workers_not_disabled");
+  const core = new Set(["autovacuum launcher", "autovacuum worker", "background writer",
+    "checkpointer", "client backend", "walwriter"]);
+  assert.ok(evidence.backend_types.every((type) => core.has(type)), "unexpected_restore_background_worker");
+}
+
+async function verifyRestoreWorkers() {
+  const client = new Client({ ...LOCAL_DATABASE, user: "supabase_admin", connectionTimeoutMillis: 10000 });
+  await client.connect();
+  try {
+    const evidence = (await client.query(`select current_setting('max_worker_processes') as max_worker_processes,
+      array(select distinct backend_type from pg_stat_activity order by backend_type) as backend_types`)).rows[0];
+    assertRestoreWorkers(evidence);
+  } finally { await client.end(); }
+}
+
+async function suppressRestoreWorkers(workdir) {
+  const config = fs.readFileSync(path.join(workdir, "supabase", "config.toml"), "utf8");
+  const project = config.match(/^project_id = "([A-Za-z0-9_-]+)"$/mu)?.[1];
+  assert.equal(project, path.basename(workdir), "restore_project_identity_mismatch");
+  const container = `supabase_db_${project}`;
+  const label = run("docker", ["inspect", "--format", '{{index .Config.Labels "com.supabase.cli.project"}}', container],
+    { errorLabel: "restore_container_identity_unavailable" }).stdout.trim();
+  assert.equal(label, project, "restore_container_ownership_mismatch");
+  // Only this newly created disposable database; never the source or host config.
+  run("psql", [...localPsqlArgs("supabase_admin"), "--variable", "ON_ERROR_STOP=1",
+    "--command", "alter system set max_worker_processes=0"], { env: localPsqlEnv(), errorLabel: "restore_worker_configuration_failed" });
+  run("docker", ["restart", container], { errorLabel: "restore_worker_restart_failed" });
+  const deadline = Date.now() + 30000;
+  let ready = false;
+  while (Date.now() < deadline) {
+    ready = spawnSync("docker", ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"],
+      { stdio: "ignore", timeout: 2000 }).status === 0;
+    if (ready) break;
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
+  }
+  assert.ok(ready, "restore_worker_restart_not_ready");
+  await verifyRestoreWorkers();
+}
+
+async function syntheticRestoreWorkerCanary() {
+  const client = new Client({ ...LOCAL_DATABASE, user: "supabase_admin" });
+  await client.connect();
+  let job, request;
+  let createdCron = false;
+  const schema = `skillmint_worker_probe_${process.pid}`;
+  try {
+    const before = { catalog: await publicCatalog(client), roles: await roleEvidence(client), counts: await recoveryCounts(client) };
+    createdCron = !(await client.query("select exists(select 1 from pg_extension where extname='pg_cron') as present")).rows[0].present;
+    if (createdCron) await client.query("create extension pg_cron");
+    await client.query(`create schema ${schema}; create table ${schema}.effects(id integer)`);
+    job = (await client.query("select cron.schedule($1,'1 second',$2) as id", [schema, `insert into ${schema}.effects values (1)`])).rows[0].id;
+    // No real endpoint, credential or external request is used even if this fails.
+    request = (await client.query("select net.http_get('http://127.0.0.1:1/skillmint-worker-probe') as id")).rows[0].id;
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    await verifyRestoreWorkers();
+    assert.equal((await client.query(`select count(*)::text as count from ${schema}.effects`)).rows[0].count, "0", "restore_cron_canary_executed");
+    assert.equal((await client.query("select count(*)::text as count from net.http_request_queue where id=$1", [request])).rows[0].count, "1", "restore_http_canary_executed");
+    assert.equal((await client.query("select count(*)::text as count from net._http_response where id=$1", [request])).rows[0].count, "0", "restore_http_canary_response_present");
+    await client.query("select cron.unschedule($1::bigint)", [job]); job = undefined;
+    await client.query("delete from net.http_request_queue where id=$1", [request]); request = undefined;
+    await client.query(`drop table ${schema}.effects; drop schema ${schema}`);
+    if (createdCron) { await client.query("drop extension pg_cron"); createdCron = false; }
+    const after = { catalog: await publicCatalog(client), roles: await roleEvidence(client), counts: await recoveryCounts(client) };
+    assert.equal(digest(after), digest(before), "restore_worker_canary_baseline_drift");
+    process.stdout.write("SYNTHETIC_RESTORE_WORKER_SUPPRESSION=PASS\n");
+  } finally {
+    // Any failure aborts the drill and destroys its entire owned local database.
+    await client.end();
+  }
+}
+
 async function restore(directoryArg) {
   if (process.env.SKILLMINT_ALLOW_LOCAL_RECOVERY_RESTORE !== RESTORE_CONFIRMATION) {
     fail(`local_restore_not_authorized:set_SKILLMINT_ALLOW_LOCAL_RECOVERY_RESTORE=${RESTORE_CONFIRMATION}`);
@@ -837,9 +910,12 @@ async function restore(directoryArg) {
     run("supabase", ["start", "--exclude",
       "edge-runtime,gotrue,imgproxy,kong,logflare,mailpit,postgres-meta,postgrest,realtime,storage-api,studio,supavisor,vector"],
     { cwd: workdir, timeout: 300000 });
+    await suppressRestoreWorkers(workdir);
+    if (manifest.provenance === "synthetic" && manifest.format === 3) await syntheticRestoreWorkerCanary();
     prepareLocalManagedSchemaCompatibility();
     restoreSql(directory, manifest.format === 3, syntheticRestoreDiagnostics);
     restoreGlobalEventTrigger();
+    await verifyRestoreWorkers();
     const restored = await localEvidence();
     if (manifest.format === 3) {
       const client = new Client(LOCAL_DATABASE);
@@ -908,23 +984,38 @@ async function restore(directoryArg) {
       { rolname: "supabase_admin", rolsuper: true },
     ], "restored_local_role_privilege_mismatch");
     assert.ok(restored.rls.every((row) => row.relrowsecurity === true), "restored_public_table_without_rls");
-    const label = manifest.provenance === "synthetic" ? "SKILLMINT_SYNTHETIC_RECOVERY_DRILL"
-      : manifest.provenance === "production" && manifest.format === 3 ? "SKILLMINT_PRODUCTION_RECOVERY_DRILL"
-        : "SKILLMINT_HISTORICAL_RECOVERY_DRILL";
-    process.stdout.write(`${label}=PASS\nRECOVERY_PROFILE=${recoveryProfile}\nSOURCE_CAPTURED_AT=${manifest.captured_at}\n`);
   } finally {
     if (started) {
-      spawnSync("supabase", ["stop", "--no-backup"], {
+      const stopped = spawnSync("supabase", ["stop", "--no-backup"], {
         cwd: workdir,
         stdio: "ignore",
         timeout: 120000,
       });
+      // Keep recovery metadata for supervised disposition if cleanup fails.
+      assert.equal(stopped.status, 0, "isolated_restore_cleanup_failed_workdir_retained");
+      const filter = `label=com.supabase.cli.project=${path.basename(workdir)}`;
+      const containers = run("docker", ["ps", "--all", "--filter", filter, "--format", "{{.Names}}"],
+        { errorLabel: "isolated_restore_cleanup_unverifiable_workdir_retained" }).stdout.trim();
+      const volumes = run("docker", ["volume", "ls", "--filter", filter, "--format", "{{.Name}}"],
+        { errorLabel: "isolated_restore_cleanup_unverifiable_workdir_retained" }).stdout.trim();
+      const networks = run("docker", ["network", "ls", "--filter", filter, "--format", "{{.Name}}"],
+        { errorLabel: "isolated_restore_cleanup_unverifiable_workdir_retained" }).stdout.trim();
+      assert.ok(!containers && !volumes && !networks, "isolated_restore_resources_remain_workdir_retained");
     }
     fs.rmSync(workdir, { recursive: true, force: true });
   }
+  const label = manifest.provenance === "synthetic" ? "SKILLMINT_SYNTHETIC_RECOVERY_DRILL"
+    : manifest.provenance === "production" && manifest.format === 3 ? "SKILLMINT_PRODUCTION_RECOVERY_DRILL"
+      : "SKILLMINT_HISTORICAL_RECOVERY_DRILL";
+  process.stdout.write(`${label}=PASS\nRECOVERY_PROFILE=${recoveryProfile}\nSOURCE_CAPTURED_AT=${manifest.captured_at}\n`);
 }
 
 async function selfTest() {
+  assertRestoreWorkers({ max_worker_processes: "0", backend_types: ["client backend", "walwriter"] });
+  assert.throws(() => assertRestoreWorkers({ max_worker_processes: "8", backend_types: [] }), /workers_not_disabled/u);
+  for (const type of ["pg_cron launcher", "pg_net 0.20.3 worker", "parallel worker", "unknown worker"]) {
+    assert.throws(() => assertRestoreWorkers({ max_worker_processes: "0", backend_types: [type] }), /unexpected_restore_background_worker/u);
+  }
   assert.throws(() => canonicalBuildIdConstraint("CHECK (true)"), /frozen_build_id_constraint_drift/u);
   const now = Date.now();
   const authority = { scope: "synchronized-recovery-only", procedure_sha256: "synthetic-hash",
