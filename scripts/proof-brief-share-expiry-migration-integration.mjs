@@ -106,6 +106,7 @@ async function postRepairRollout() {
   }
 }
 
+let connected = false;
 try {
   if (process.argv[2] === "--prepare-v16") {
     prepareV16Workdir(process.argv[3]);
@@ -113,6 +114,7 @@ try {
     process.exit(0);
   }
   await db.connect();
+  connected = true;
   if (process.argv.includes("--post-repair-rollout")) await postRepairRollout();
   await db.query(migration);
   const afterFirstReplay = await functionContract();
@@ -133,12 +135,14 @@ try {
   assert.deepEqual(afterRollback, afterSecondReplay);
   console.log("PASS function-only recovery rollback restores the exact V16 definition, comment, and ACL contract");
 } catch (error) {
-  try { await db.query("rollback"); } catch {}
+  if (connected) {
+    try { await db.query("rollback"); } catch {}
+  }
   console.error("FAIL V16 migration replay/recovery integration");
   console.error(error instanceof Error ? error.message : "Unknown database failure");
   process.exitCode = 1;
 } finally {
-  await db.end();
+  if (connected) await db.end();
 }
 
 async function functionContract() {
