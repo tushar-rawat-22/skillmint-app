@@ -569,13 +569,13 @@ CI runs the same endpoint matrix before migration rehearsal. No Production
 credential, target, retained artifact, or hosted service participates in these
 tests.
 
-The next operator sequence remains deliberately split. First, a fresh dated
-founder authorization must permit read-only Production authentication and a new
-encrypted capture using this exact merged harness; the artifact must pass
-checksums, independent remount, isolated restore, catalog/ACL/RLS reconciliation,
-and a private retention decision. Only after that recovery gate passes may a
-separate authorization permit the manifest-generated linked dry run, which must
-list only `20261210171711_restore_v11_account_deletion_cleanup.sql` and must
-exclude V16. Actual repair execution then requires its own named window,
-operator, recovery owner, abort criteria, and founder approval. None of those
-Production steps was executed by this correction.
+The December 24 correction itself executed no Production stage. Its subsequent
+repair-only capture, dry run and migration were separately authorized and
+completed on December 27–28, as recorded above. The next V16 sequence starts
+with a new dated authorization for read-only authentication and encrypted
+capture using the merged post-repair profile. Checksums, independent remount,
+isolated restore, catalog/ACL/RLS reconciliation and a private retention
+decision must pass before a separate linked dry-run authorization. That dry
+run must use `--include-all` and list V16 alone. Execution requires another
+approval naming the exact artifact, target, operator/window, recovery owner
+and abort criteria. No prior authorization or disposed artifact can be reused.

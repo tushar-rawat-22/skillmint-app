@@ -199,7 +199,7 @@ For current operational truth, use the active GitHub launch issue and the newest
 - Block 7.1 resume owner isolation is complete and records a confirmed, repaired account-switch defect.
 - Payments remain deferred. No paid infrastructure, billing-enabled service, or domain is required for the current launch state.
 - Legal review, verified privacy/support operations, provider backup/log-retention evidence, and accountable Production operations remain unresolved.
-- A current encrypted logical Production backup has passed isolated PostgreSQL 17 recovery verification. See the [Production Schema Rollout Authority](docs/PRODUCTION_SCHEMA_ROLLOUT.md) for exact evidence and exclusions; this is not provider-managed PITR or full-service recovery proof.
+- The December 27 encrypted logical Production backup passed isolated PostgreSQL 17 recovery verification and was disposed after the authorized repair postflight. V16 requires a fresh capture and certification. See the [Production Schema Rollout Authority](docs/PRODUCTION_SCHEMA_ROLLOUT.md) for evidence and exclusions; provider-managed PITR and full-service recovery remain unproved.
 
 Longer-lived authority and historical context remain in the [Two-sided Public Beta Authority](docs/TWO_SIDED_PUBLIC_BETA.md), [Version 2 Dynamic Execution Roadmap](docs/V2_DYNAMIC_EXECUTION_ROADMAP.md), [Project Status](docs/PROJECT_STATUS.md), [Deployment Safety Guide](docs/DEPLOYMENT.md), and [documentation map](docs/README.md). Dated beta/pilot documents are historical evidence and do not override current launch truth.
 
