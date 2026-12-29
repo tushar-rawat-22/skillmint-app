@@ -706,6 +706,24 @@ unsafe/unowned sequences, large objects, expired/invalid snapshots, exporter
 interruption, timeout/cancellation and incomplete-capture paths are exercised.
 Wrong CA, hostname mismatch and TLS 1.1-only endpoints remain rejected.
 
+The first Linux CI transport attempt failed with suppressed subprocess output.
+Synthetic-only guarded diagnostics were added; Production errors remain private.
+A controlled initialization handshake independently demonstrated that
+the old Unix-socket `pg_isready` probe accepted the image's temporary init server
+before TCP was available. The corrected probe requires TCP and the fixture
+asserts that the misleading Unix-only phase was observed before releasing init.
+No timing-dependent sleep window can hide the phase. This fixes a real
+readiness race without extending timeouts. The original CI failure's exact cause
+cannot be conclusively attributed because that attempt did not retain stderr.
+The subsequent Linux run passed transport, all migration/security rehearsals and
+the synchronized export, then failed in restoration. A disposable Linux socket
+test demonstrated `/dev/stdin` reopening fails with `ENXIO`; Node child-process
+stdin is not a reopenable Unix pipe. Restoration now uses PostgreSQL's supported
+`psql --file -` interface, preserving transaction ordering without reopening
+stdin. Guarded format-3 synthetic CI diagnostics expose fixture failures only;
+Production output remains suppressed. Partial startup is also cleaned up under
+the unique disposable project even if `supabase start` fails.
+
 The complete five-component format-3 post-repair synthetic export/restoration
 passed exact 17-version history, counts, all collected catalog/owner/ACL/RLS
 evidence, provider roles/memberships/settings, allocator reconstruction and the

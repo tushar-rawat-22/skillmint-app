@@ -46,6 +46,7 @@ const HISTORICAL_MIGRATIONS = Object.freeze([
 const REPAIR_VERSION = "20261210171711";
 const PROFILE_NAMES = Object.freeze(["pre-repair-v15", "post-repair-v15"]);
 let recoveryProfile = "post-repair-v15";
+let syntheticRestoreDiagnostics = false;
 
 function expectedMigrations(profile = recoveryProfile) {
   assert.ok(PROFILE_NAMES.includes(profile), "unknown_recovery_profile");
@@ -638,7 +639,7 @@ function prepareLocalManagedSchemaCompatibility() {
   }
 }
 
-function restoreSql(directory, synchronized = false) {
+function restoreSql(directory, synchronized = false, fixtureDiagnostics = false) {
   const sourceData = fs.readFileSync(path.join(directory, "data.sql"), "utf8");
   const compatibleData = omitEmptyCopyBlocks(sourceData);
   run("psql", [
@@ -654,14 +655,14 @@ function restoreSql(directory, synchronized = false) {
     ...(synchronized ? ["--command", "alter default privileges for role postgres in schema public revoke all on tables from public, anon, authenticated, service_role"] : []),
     "--file", path.join(directory, "schema.sql"),
     "--command", "SET session_replication_role = replica",
-    "--file", "/dev/stdin",
+    "--file", "-",
     "--file", path.join(directory, "history_schema.sql"),
     "--file", path.join(directory, "history_data.sql"),
   ], {
     env: localPsqlEnv(),
     input: compatibleData,
     timeout: 300000,
-    errorLabel: "logical_restore_failed_with_output_suppressed",
+    errorLabel: fixtureDiagnostics ? undefined : "logical_restore_failed_with_output_suppressed",
   });
 }
 
@@ -812,6 +813,7 @@ async function restore(directoryArg) {
   }
   const directory = ensurePrivateDirectory(directoryArg);
   const manifest = loadManifest(directory);
+  syntheticRestoreDiagnostics = manifest.provenance === "synthetic" && manifest.format === 3 && process.env.CI === "1";
   if (manifest.format === 3 && manifest.provenance === "production") revisedCaptureAuthority();
   assertPinnedCli();
   run("psql", ["--version"]);
@@ -821,12 +823,12 @@ async function restore(directoryArg) {
   let started = false;
   try {
     run("supabase", ["init"], { cwd: workdir });
+    started = true; // Also clean this unique disposable project after partial startup failure.
     run("supabase", ["start", "--exclude",
       "edge-runtime,gotrue,imgproxy,kong,logflare,mailpit,postgres-meta,postgrest,realtime,storage-api,studio,supavisor,vector"],
     { cwd: workdir, timeout: 300000 });
-    started = true;
     prepareLocalManagedSchemaCompatibility();
-    restoreSql(directory, manifest.format === 3);
+    restoreSql(directory, manifest.format === 3, syntheticRestoreDiagnostics);
     restoreGlobalEventTrigger();
     const restored = await localEvidence();
     if (manifest.format === 3) {
@@ -1101,11 +1103,16 @@ async function selfTest() {
 }
 
 function waitForPostgres(container) {
+  let unixOnlyObserved = false;
   for (let attempt = 0; attempt < 80; attempt += 1) {
-    const ready = spawnSync("docker", ["exec", container, "pg_isready", "-U", "postgres"], {
+    const ready = spawnSync("docker", ["exec", container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres"], {
       stdio: "ignore",
     });
-    if (ready.status === 0) return;
+    if (ready.status === 0) return unixOnlyObserved;
+    if (!unixOnlyObserved && spawnSync("docker", ["exec", container, "pg_isready", "-U", "postgres"], { stdio: "ignore" }).status === 0) {
+      unixOnlyObserved = true;
+      run("docker", ["exec", container, "touch", "/tmp/skillmint-init-release"], { errorLabel: "synthetic_init_release_failed" });
+    }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 250);
   }
   const logs = spawnSync("docker", ["logs", container], { encoding: "utf8" });
@@ -1118,6 +1125,8 @@ function startSyntheticPostgres(name, fixtureDirectory, network, protocolFlags =
     "cp /fixture/server.key /tmp/server.key",
     "chown postgres:postgres /tmp/server.crt /tmp/server.key",
     "chmod 600 /tmp/server.key",
+    "cp /fixture/hold-init.sh /docker-entrypoint-initdb.d/01-hold.sh",
+    "chmod 644 /docker-entrypoint-initdb.d/01-hold.sh",
   ].join(" && ") + " && exec /usr/local/bin/docker-entrypoint.sh postgres"
     + " -c ssl=on -c ssl_cert_file=/tmp/server.crt -c ssl_key_file=/tmp/server.key"
     + protocolFlags.map((flag) => ` -c ${flag}`).join("");
@@ -1134,7 +1143,8 @@ function startSyntheticPostgres(name, fixtureDirectory, network, protocolFlags =
     errorLabel: "synthetic_tls_postgres_start_failed",
   });
   assert.match(result.stdout.trim(), /^[a-f0-9]{64}$/);
-  waitForPostgres(name);
+  const unixOnlyObserved = waitForPostgres(name);
+  assert.ok(unixOnlyObserved, "synthetic_unix_only_initialization_phase_not_observed");
   return "5432";
 }
 
@@ -1247,6 +1257,11 @@ async function transportTest() {
   const weakContainer = `skillmint-tls-weak-${process.pid}-${Date.now()}`;
   const network = `skillmint-tls-network-${process.pid}-${Date.now()}`;
   try {
+    // Reproduce the image's temporary Unix-only init server, which fooled the
+    // old pg_isready-without-host probe. TCP readiness must remain false here.
+    fs.writeFileSync(path.join(fixtureDirectory, "hold-init.sh"),
+      "while [ ! -f /tmp/skillmint-init-release ]; do sleep 0.1; done\n", { mode: 0o644 });
+    fs.chmodSync(path.join(fixtureDirectory, "hold-init.sh"), 0o644); // Public synthetic coordination only; never a key/credential.
     run("openssl", [
       "req", "-x509", "-newkey", "rsa:2048", "-nodes",
       "-keyout", path.join(fixtureDirectory, "ca.key"),
@@ -1456,7 +1471,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  if (process.argv.includes("--capture") || process.argv.includes("--restore")) {
+  if (process.argv.includes("--capture") || (process.argv.includes("--restore") && !syntheticRestoreDiagnostics)) {
     const code = error instanceof assert.AssertionError ? error.message.split("\n")[0] : "";
     console.error(/^[a-z][a-z0-9_]+$/u.test(code) ? code : "RECOVERY_OPERATION_FAILED_PRIVATE_OUTPUT_SUPPRESSED");
     process.exitCode = 1;
