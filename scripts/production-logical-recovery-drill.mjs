@@ -1155,6 +1155,26 @@ async function snapshotFixtures(config, connectionString, directory, network) {
   const imported = await connect();
   let expired;
   try {
+    await writer.query(`create schema snapshot_objects; create schema snapshot_empty;
+      create type snapshot_objects.fixture_kind as enum ('synthetic');
+      create function snapshot_objects.fixture_value() returns integer language sql as 'select 7';
+      revoke all on type snapshot_objects.fixture_kind from public;
+      revoke all on function snapshot_objects.fixture_value() from public`);
+    assert.equal((await writer.query("select count(*)::text as count from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='snapshot_objects'")).rows[0].count, "0");
+    const objectsCatalog = await publicCatalog(writer);
+    for (const [kind, name] of [["schema", "snapshot_empty"], ["schema", "snapshot_objects"],
+      ["type", "snapshot_objects.fixture_kind"], ["function", "snapshot_objects.fixture_value()"]]) {
+      const item = objectsCatalog.find((row) => row.kind === kind && row.name === name);
+      assert.ok(item, "relationless_schema_catalog_evidence_missing");
+      assert.equal(JSON.parse(item.detail)[0], "postgres", "relationless_schema_owner_evidence_missing");
+    }
+    for (const object of ["schema snapshot_objects", "type snapshot_objects.fixture_kind",
+      "function snapshot_objects.fixture_value()"]) {
+      const privilege = object.startsWith("function") ? "execute" : "usage";
+      await writer.query(`grant ${privilege} on ${object} to public`);
+      assert.notEqual(digest(await publicCatalog(writer)), digest(objectsCatalog), "relationless_schema_acl_drift_unobserved");
+      await writer.query(`revoke ${privilege} on ${object} from public`);
+    }
     await writer.query("create table public.snapshot_fixture(id integer primary key, value text); insert into public.snapshot_fixture values (1,'before'),(2,'before'); create sequence public.fixture_id_seq owned by public.snapshot_fixture.id");
     await synchronizedCapture(exporter, async ({ snapshot, signal, roles, sequences, assertAlive }) => {
       expired = snapshot;
@@ -1184,13 +1204,16 @@ async function snapshotFixtures(config, connectionString, directory, network) {
       const sql = fs.readFileSync(path.join(directory, "snapshot.sql"), "utf8");
       assert.ok(sql.includes("1\tbefore") && sql.includes("2\tbefore") && !sql.includes("\tafter"), "actual_pg_dump_did_not_import_snapshot");
       assert.ok(!sql.includes("pg_catalog.setval("), "live_sequence_allocator_must_not_enter_dump");
+      await secureDumpFile(connectionString, config.password, path.join(directory, "objects.sql"),
+        ["--schema", "snapshot_objects"], { network, snapshot, signal, syntheticDiagnostics: true });
+      const objectsSql = fs.readFileSync(path.join(directory, "objects.sql"), "utf8");
       const restoredDatabase = `snapshot_restore_fixture_${process.pid}`;
       await writer.query(`create database ${restoredDatabase}`);
       try {
         const host = new URL(connectionString).hostname;
         run("docker", ["exec", "--interactive", host, "psql", "-U", "postgres", "-d", restoredDatabase,
           "-v", "ON_ERROR_STOP=1"], { input: "create table public.snapshot_fixture(id integer primary key,value text);\n"
-            + "create sequence public.fixture_id_seq owned by public.snapshot_fixture.id;\n" + sql,
+            + "create sequence public.fixture_id_seq owned by public.snapshot_fixture.id;\n" + sql + "\n" + objectsSql,
           errorLabel: "synthetic_nonempty_snapshot_restore_failed" });
         const recovered = new Client({ ...config, database: restoredDatabase });
         await recovered.connect();
@@ -1199,6 +1222,9 @@ async function snapshotFixtures(config, connectionString, directory, network) {
             [{ value: "before" }, { value: "before" }], "restored_snapshot_values_changed");
           await recovered.query("select setval('public.fixture_id_seq',$1::bigint,true)", [sequences[0].snapshot_max]);
           assert.equal((await recovered.query("select nextval('public.fixture_id_seq')::text as next")).rows[0].next, "3");
+          assert.equal((await recovered.query("select snapshot_objects.fixture_value() as value")).rows[0].value, 7);
+          assert.deepEqual((await publicCatalog(recovered)).filter((row) => row.name.startsWith("snapshot_objects")),
+            objectsCatalog.filter((row) => row.name.startsWith("snapshot_objects")), "relationless_schema_restore_catalog_mismatch");
         } finally { await recovered.end(); }
       } finally { await writer.query(`drop database ${restoredDatabase}`); }
       await assertAlive();
@@ -1243,7 +1269,7 @@ async function snapshotFixtures(config, connectionString, directory, network) {
     process.stdout.write("SYNCHRONIZED_RECOVERY_CONCURRENCY_FIXTURES=PASS\n");
   } finally {
     await imported.end(); await exporter.end();
-    await writer.query("drop table if exists public.snapshot_fixture; drop role if exists snapshot_custom_role; drop sequence if exists public.unsupported_sequence");
+    await writer.query("drop table if exists public.snapshot_fixture; drop role if exists snapshot_custom_role; drop sequence if exists public.unsupported_sequence; drop schema if exists snapshot_objects cascade; drop schema if exists snapshot_empty");
     await writer.end();
   }
 }

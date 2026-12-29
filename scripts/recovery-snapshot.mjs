@@ -95,7 +95,11 @@ export async function sequencePlan(client, tables = undefined) {
 
 export async function publicCatalog(client) {
   // Explicit catalog reads are snapshot-bound; output is confidential manifest data.
-  const schemas = [...new Set((await relations(client)).map((r) => r.schema))].sort();
+  // A schema containing only functions/types (or no objects yet) is still
+  // dumped. Deriving scope from relations silently omitted its owner/ACLs.
+  const schemas = (await client.query("select nspname from pg_catalog.pg_namespace order by nspname")).rows
+    .map((row) => row.nspname)
+    .filter((name) => name === "supabase_migrations" || !excludedSchemas.test(name));
   const result = await client.query(`select kind, name, detail from (
     select 'relation' as kind, n.nspname||'.'||c.relname as name,
       jsonb_build_array(r.rolname,c.relkind,c.relrowsecurity,c.relforcerowsecurity,c.relacl)::text as detail

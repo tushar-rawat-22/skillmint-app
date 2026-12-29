@@ -691,6 +691,14 @@ are **not** recovered. Restored Auth rows are not proof that email, OAuth,
 sessions or external delivery operate. Restored job metadata must never be run
 against real endpoints during a drill. Full-service recovery remains unproved.
 
+Independent review also found that deriving catalog namespaces from relations
+omitted function/type-only and empty schemas. Catalog scope now comes directly
+from the included namespaces. Synthetic fixtures check their owners and ACLs,
+reject undetected schema/function/type ACL drift, and restore a relationless
+schema through the actual snapshot-bound dump subprocess. Fixed local Supabase
+ports are reserved before random-port transport fixtures; unexpected listeners
+fail with read-only diagnostics rather than being killed or ignored.
+
 Official basis: PostgreSQL [exported snapshots](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION),
 [pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html),
 [MVCC DDL caveats](https://www.postgresql.org/docs/17/mvcc-caveats.html),
