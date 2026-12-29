@@ -403,12 +403,21 @@ async function secureDumpFile(connectionString, password, filePath, flags, trans
   const output = fs.openSync(filePath, "wx", 0o600);
   const container = `skillmint-dump-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
   let succeeded = false;
+  let syntheticError = "";
+  const syntheticDiagnostics = transportOptions.syntheticDiagnostics === true;
+  if (syntheticDiagnostics) {
+    assert.equal(password, "synthetic-only-password", "synthetic_diagnostics_password_guard");
+    assert.match(new URL(connectionString).hostname, /^(skillmint-tls-|synthetic-hostname-mismatch)/u, "synthetic_diagnostics_host_guard");
+  }
   try {
     succeeded = await new Promise((resolve) => {
       const child = spawn("docker", [...transport.dockerPrefix.slice(0, 2), "--name", container,
         ...transport.dockerPrefix.slice(2), "bash", "-c", script, "--"], {
-        env: transport.childEnv, stdio: ["ignore", output, "ignore"],
+        env: transport.childEnv, stdio: ["ignore", output, syntheticDiagnostics ? "pipe" : "ignore"],
         signal: transportOptions.signal, timeout: 180000,
+      });
+      if (syntheticDiagnostics) child.stderr.on("data", (chunk) => {
+        syntheticError = (syntheticError + chunk.toString()).slice(-4000);
       });
       child.once("error", () => resolve(false));
       child.once("close", (code) => resolve(code === 0 && !transportOptions.signal?.aborted));
@@ -419,7 +428,8 @@ async function secureDumpFile(connectionString, password, filePath, flags, trans
   }
   if (!succeeded) {
     fs.rmSync(filePath, { force: true });
-    fail("secure_pg_dump_subprocess_failed");
+    fail("secure_pg_dump_subprocess_failed" + (syntheticDiagnostics
+      ? `:synthetic_fixture_only:${redact(syntheticError, [password, connectionString])}` : ""));
   }
   if (transportOptions.snapshot && flags.includes("--data-only")) {
     fs.writeFileSync(filePath, snapshotSequenceSql(fs.readFileSync(filePath, "utf8"), transportOptions.sequences ?? []), { mode: 0o600 });
@@ -1160,7 +1170,7 @@ async function snapshotFixtures(config, connectionString, directory, network) {
       assert.notEqual(digest(await publicCatalog(writer)), digest(catalog), "ddl_drift_must_be_observable");
       await writer.query("drop table public.concurrent_ddl");
       await secureDumpFile(connectionString, config.password, path.join(directory, "snapshot.sql"),
-        ["--schema", "public", "--data-only", "--use-copy"], { network, snapshot, sequences, signal });
+        ["--schema", "public", "--data-only", "--use-copy"], { network, snapshot, sequences, signal, syntheticDiagnostics: true });
       const sql = fs.readFileSync(path.join(directory, "snapshot.sql"), "utf8");
       assert.ok(sql.includes("1\tbefore") && sql.includes("2\tbefore") && !sql.includes("\tafter"), "actual_pg_dump_did_not_import_snapshot");
       assert.ok(!sql.includes("pg_catalog.setval("), "live_sequence_allocator_must_not_enter_dump");
@@ -1275,7 +1285,7 @@ async function transportTest() {
     const connection = (host, port, ca) =>
       `postgresql://postgres@${host}:${port}/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(ca)}`;
     const strongUrl = connection(strongContainer, strongPort, path.join(fixtureDirectory, "ca.crt"));
-    await secureDumpFile(strongUrl, "synthetic-only-password", path.join(fixtureDirectory, "valid.sql"), ["--schema", "public"], { network });
+    await secureDumpFile(strongUrl, "synthetic-only-password", path.join(fixtureDirectory, "valid.sql"), ["--schema", "public"], { network, syntheticDiagnostics: true });
     assert.ok(fs.statSync(path.join(fixtureDirectory, "valid.sql")).size > 0, "valid_tls_dump_empty");
     const port = JSON.parse(run("docker", ["inspect", strongContainer]).stdout)[0].NetworkSettings.Ports["5432/tcp"][0].HostPort;
     await snapshotFixtures({ host: "127.0.0.1", port: Number(port), user: "postgres", database: "postgres",
