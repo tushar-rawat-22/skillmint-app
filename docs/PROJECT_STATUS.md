@@ -2,6 +2,21 @@
 
 **Last updated:** December 29, 2026 (Issue #195 closure and isolated V16 readiness; historical checkpoints retained)
 
+**Synchronized recovery — unmerged engineering:** Canonical main was freshly
+verified as `10a6d53509e3fcdfba50f502eaab7ff4ab8aa47a`, the protected PR #207
+merge, with successful exact-main quality, OAuth, both CodeQL analyzers and
+GitHub-posted Vercel status. The new scoped branch adds a shared read-only
+exported snapshot to every database dump and its source inventory. It does not
+claim global/provider or external-state recovery. Provider role baselines,
+managed/application catalogs, non-snapshot sequence allocation and remaining
+DDL/role-freeze evidence have explicit fail-closed bounds in the
+[revised rollout proposal](PRODUCTION_SCHEMA_ROLLOUT.md#synchronized-recovery-engineering--pending-protected-review).
+
+No Production authentication, credential access or real capture occurred.
+The December 30 authorization does not transfer; fresh founder approval of the
+reviewed exact procedure is required. Existing historical recovery and migration
+rehearsal coverage remains; neither migration SQL nor its hashes change.
+
 **December 29 release checkpoint:** PR #206 merged through protected `main` as
 `ff61db743534e439b3265fe249a397ff6ccb7326`. Its exact-head quality, migration
 rehearsal, OAuth, CodeQL and Preview checks passed; post-merge CI and OAuth

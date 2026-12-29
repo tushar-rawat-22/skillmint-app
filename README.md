@@ -33,6 +33,12 @@ the [rollout authority](docs/PRODUCTION_SCHEMA_ROLLOUT.md) records consistency
 limits and the unsigned fresh recovery-only proposal. No historical artifact is
 current and no V16 or hosted authentication approval is implied.
 
+The synchronized-recovery engineering branch replaces that multi-snapshot path
+for new captures with one exported read-only snapshot and explicit provider,
+sequence and DDL bounds. It is **unmerged engineering**, not Production recovery
+certification. The December 30 approval does not transfer to this revised
+procedure; see the [revised recovery proposal](docs/PRODUCTION_SCHEMA_ROLLOUT.md#synchronized-recovery-engineering--pending-protected-review).
+
 ## Why I built it
 
 I built SkillMint because most resume tools stop at a score. A score alone does not help someone decide which roles fit their current profile, which claims have supporting evidence, which role deserves focus, or what work to complete next.

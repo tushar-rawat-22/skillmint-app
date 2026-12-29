@@ -5,8 +5,10 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import process from "node:process";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import pg from "pg";
+import { DATA_EXCLUDED_SCHEMAS, canonicalBuildIdConstraint, digest, publicCatalog, qualified, recoveryCounts, roleEvidence, sequencePlan,
+  snapshotArgument, synchronizedCapture } from "./recovery-snapshot.mjs";
 
 const { Client } = pg;
 
@@ -188,9 +190,8 @@ function assertOutsideRepository(candidate) {
 function ensurePrivateDirectory(candidate, { create = false } = {}) {
   const resolved = assertOutsideRepository(candidate);
   if (create) fs.mkdirSync(resolved, { recursive: true, mode: 0o700 });
-  const stat = fs.statSync(resolved);
-  if (!stat.isDirectory()) fail("backup_path_is_not_directory");
-  if (create) fs.chmodSync(resolved, 0o700);
+  const stat = fs.lstatSync(resolved);
+  if (!stat.isDirectory() || stat.isSymbolicLink() || stat.uid !== process.getuid()) fail("backup_path_must_be_owner_directory_not_symlink");
   if ((stat.mode & 0o077) !== 0) fail("backup_directory_permissions_must_be_owner_only");
   return resolved;
 }
@@ -279,21 +280,13 @@ function postgresClientConfig({ connectionString, password }) {
       minVersion: "TLSv1.2",
     },
     connectionTimeoutMillis: 15000,
+    statement_timeout: 60000,
+    query_timeout: 65000,
   };
 }
 
-async function sourceEvidence(connection) {
-  const client = new Client(postgresClientConfig(connection));
-  await client.connect();
-  try {
-    return await readSourceEvidence(client);
-  } finally {
-    await client.end();
-  }
-}
-
-async function readSourceEvidence(client) {
-  await client.query("begin isolation level repeatable read read only");
+async function readSourceEvidence(client, { existingTransaction = false } = {}) {
+  if (!existingTransaction) await client.query("begin isolation level repeatable read read only");
   try {
     const history = await client.query(
       "select version::text from supabase_migrations.schema_migrations order by version",
@@ -315,7 +308,7 @@ async function readSourceEvidence(client) {
       account_deletion_profile: await deletionContract(client),
     };
   } finally {
-    await client.query("rollback");
+    if (!existingTransaction) await client.query("rollback");
   }
 }
 
@@ -329,7 +322,7 @@ function dumpTransport(connectionString, password, { network = "host" } = {}) {
   const parsed = new URL(connectionString);
   const sslRootCert = parsed.searchParams.get("sslrootcert");
   const generatorEnv = { ...process.env };
-  delete generatorEnv.PGPASSWORD;
+  for (const key of Object.keys(generatorEnv)) if (key.startsWith("PG")) delete generatorEnv[key];
   delete generatorEnv.SKILLMINT_PRODUCTION_DB_PASSWORD;
   const childEnv = {
     ...generatorEnv,
@@ -355,60 +348,124 @@ function dumpTransport(connectionString, password, { network = "host" } = {}) {
   };
 }
 
-function generatedDumpScript(connectionString, flags, generatorEnv) {
+function generatedDumpScript(connectionString, flags, generatorEnv, snapshot, syntheticLocal = false) {
   const result = run("supabase", ["db", "dump", "--db-url", connectionString, "--dry-run", ...flags], {
     env: generatorEnv,
     redact: [connectionString],
   });
-  const marker = 'export PGPASSWORD=""';
+  if (syntheticLocal) assert.ok(connectionString.startsWith("postgresql://postgres@127.0.0.1:54322/postgres?"), "synthetic_dump_target_invalid");
+  const marker = syntheticLocal ? 'export PGPASSWORD="postgres"' : 'export PGPASSWORD=""';
   assert.equal(result.stdout.split(marker).length, 2, "unexpected_cli_dump_password_export");
   assert.ok(!result.stdout.includes("PGSSLMODE"), "unexpected_cli_dump_tls_export");
-  return result.stdout.replace(marker, [
+  let script = result.stdout.replace(marker, [
     'export PGPASSWORD="$PGPASSWORD"',
     'export PGSSLMODE="$PGSSLMODE"',
     'export PGSSLROOTCERT="$PGSSLROOTCERT"',
     'export PGSSLMINPROTOCOLVERSION="$PGSSLMINPROTOCOLVERSION"',
   ].join("\n"));
+  if (snapshot !== undefined) {
+    const argument = snapshotArgument(snapshot);
+    assert.equal(script.split("\npg_dump \\\n").length, 2, "snapshot_requires_exactly_one_pg_dump");
+    assert.ok(!script.includes("pg_dumpall"), "snapshot_pg_dumpall_unsupported");
+    if (flags.includes("--data-only") && !flags.includes("--schema")) {
+      assert.ok(script.includes(`--exclude-schema "${DATA_EXCLUDED_SCHEMAS}"`), "snapshot_data_scope_drift");
+    }
+    // This function sees the actual argv immediately before executing pg_dump.
+    // No password, data or snapshot identifier is printed by the assertion.
+    const guard = `\npg_dump() {\n  local matches=0 arg\n  for arg in "$@"; do\n    if [[ "$arg" == --snapshot=* ]]; then\n      [[ "$arg" == '${argument}' ]] || return 91\n      matches=$((matches + 1))\n    fi\n  done\n  [[ "$matches" == 1 && "$PGSSLMODE" == verify-full && "$PGSSLMINPROTOCOLVERSION" == TLSv1.2 ]] || return 92\n  command pg_dump "$@"\n}\n`;
+    script = script.replace("\npg_dump \\\n", `${guard}\npg_dump ${argument} \\\n`);
+  }
+  return script;
 }
 
-function secureDumpFile(connectionString, password, filePath, flags, transportOptions) {
+function snapshotSequenceSql(sql, sequences) {
+  const allowed = new Set(sequences.flatMap(({ sequence }) => [qualified(sequence),
+    /^[a-z_][a-z0-9_]*$/u.test(sequence.schema) && /^[a-z_][a-z0-9_]*$/u.test(sequence.name)
+      ? `${sequence.schema}.${sequence.name}` : qualified(sequence)]));
+  let copy = false;
+  return sql.split("\n").map((line) => {
+    if (copy) { if (line === "\\.") copy = false; return line; }
+    if (/^COPY .* FROM stdin;$/u.test(line)) { copy = true; return line; }
+    if (!line.startsWith("SELECT pg_catalog.setval(")) return line;
+    const match = line.match(/^SELECT pg_catalog\.setval\('((?:[^']|'')+)', -?[0-9]+, (?:true|false)\);$/u);
+    assert.ok(match && allowed.has(match[1].replaceAll("''", "'")), "unreviewed_sequence_set_statement");
+    return "-- Allocator reconstructed from snapshot-owned column maximum; live sequence state excluded.";
+  }).join("\n");
+}
+
+async function secureDumpFile(connectionString, password, filePath, flags, transportOptions = {}) {
   const transport = dumpTransport(connectionString, password, transportOptions);
-  const script = generatedDumpScript(connectionString, flags, transport.generatorEnv);
+  const script = generatedDumpScript(connectionString, flags, transport.generatorEnv, transportOptions.snapshot, transportOptions.syntheticLocal);
+  // CLI generation is local and bounded but synchronous. Deliver pending exporter
+  // loss/deadline events before creating output or starting a dump subprocess.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!transportOptions.signal?.aborted, "snapshot_exporter_lost_or_deadline");
   const output = fs.openSync(filePath, "wx", 0o600);
+  const container = `skillmint-dump-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
   let succeeded = false;
   try {
-    const result = spawnSync("docker", [...transport.dockerPrefix, "bash", "-c", script, "--"], {
-      env: transport.childEnv,
-      stdio: ["ignore", output, "pipe"],
-      timeout: 180000,
+    succeeded = await new Promise((resolve) => {
+      const child = spawn("docker", [...transport.dockerPrefix.slice(0, 2), "--name", container,
+        ...transport.dockerPrefix.slice(2), "bash", "-c", script, "--"], {
+        env: transport.childEnv, stdio: ["ignore", output, "ignore"],
+        signal: transportOptions.signal, timeout: 180000,
+      });
+      child.once("error", () => resolve(false));
+      child.once("close", (code) => resolve(code === 0 && !transportOptions.signal?.aborted));
     });
-    succeeded = !result.error && result.status === 0;
   } finally {
+    if (!succeeded) spawnSync("docker", ["rm", "--force", container], { stdio: "ignore", timeout: 15000 });
     fs.closeSync(output);
   }
   if (!succeeded) {
     fs.rmSync(filePath, { force: true });
     fail("secure_pg_dump_subprocess_failed");
   }
+  if (transportOptions.snapshot && flags.includes("--data-only")) {
+    fs.writeFileSync(filePath, snapshotSequenceSql(fs.readFileSync(filePath, "utf8"), transportOptions.sequences ?? []), { mode: 0o600 });
+  }
 }
 
-function dump(connectionString, password, directory) {
-  secureDumpFile(connectionString, password, path.join(directory, "roles.sql"), ["--role-only"]);
-  secureDumpFile(connectionString, password, path.join(directory, "schema.sql"), []);
-  secureDumpFile(connectionString, password, path.join(directory, "data.sql"), [
-    "--use-copy", "--data-only", "-x", "storage.buckets_vectors", "-x", "storage.vector_indexes",
-  ]);
-  secureDumpFile(connectionString, password, path.join(directory, "history_schema.sql"), [
-    "--schema", "supabase_migrations",
-  ]);
-  secureDumpFile(connectionString, password, path.join(directory, "history_data.sql"), [
-    "--use-copy", "--data-only", "--schema", "supabase_migrations",
-  ]);
-  for (const name of BACKUP_FILES) fs.chmodSync(path.join(directory, name), 0o600);
+async function dump(client, connection, directory, options = {}) {
+  return synchronizedCapture(client, async ({ snapshot, signal, tables, sequences, roles, assertAlive }) => {
+    const source = await readSourceEvidence(client, { existingTransaction: true });
+    assertExpectedSource(source);
+    source.recovery_counts = await recoveryCounts(client, tables);
+    source.public_catalog = await publicCatalog(client);
+    source.provider_roles = roles;
+    source.sequences = sequences;
+    // No global pg_dumpall: provider roles are NOT backed up or recreated.
+    fs.writeFileSync(path.join(directory, "roles.sql"), "-- Format 3: provider baseline required; global roles are not backed up.\nRESET ALL;\n", { mode: 0o600, flag: "wx" });
+    const components = [
+      ["schema.sql", []],
+      ["data.sql", ["--use-copy", "--data-only", "-x", "storage.buckets_vectors", "-x", "storage.vector_indexes"]],
+      ["history_schema.sql", ["--schema", "supabase_migrations"]],
+      ["history_data.sql", ["--use-copy", "--data-only", "--schema", "supabase_migrations"]],
+    ];
+    for (const [name, flags] of components) {
+      await assertAlive();
+      await secureDumpFile(connection.connectionString, connection.password, path.join(directory, name), flags,
+        { ...options, snapshot, sequences, signal });
+      if (flags.includes("--data-only")) {
+        assert.ok(!/^SELECT pg_catalog\.setval\(/mu.test(fs.readFileSync(path.join(directory, name), "utf8")),
+          "unsynchronized_sequence_value_in_dump");
+      }
+    }
+    // This comparison is a drift tripwire, NOT evidence that no transient DDL occurred.
+    const observer = new Client(options.observerConfig ?? postgresClientConfig(connection));
+    observer.on("error", () => {});
+    await observer.connect();
+    try {
+      assert.equal(digest(await roleEvidence(observer)), digest(roles), "snapshot_global_role_drift");
+      assert.equal(digest(await publicCatalog(observer)), digest(source.public_catalog), "snapshot_catalog_drift");
+    } finally { await observer.end(); }
+    return source;
+  }, { timeoutMs: options.timeoutMs ?? 600000 });
 }
 
 async function capture(directoryArg) {
   assert.equal(recoveryProfile, "post-repair-v15", "new_capture_requires_current_post_repair_profile");
+  const authority = revisedCaptureAuthority();
   const directory = ensurePrivateDirectory(directoryArg, { create: true });
   if (fs.readdirSync(directory).length !== 0) fail("backup_directory_must_start_empty");
   const connection = assertProductionConnection(
@@ -417,21 +474,24 @@ async function capture(directoryArg) {
   );
   assertPinnedCli();
 
-  const before = await sourceEvidence(connection);
-  assertExpectedSource(before);
-  dump(connection.connectionString, connection.password, directory);
-  const after = await sourceEvidence(connection);
-  assertExpectedSource(after);
-  assert.deepEqual(after, before, "production_changed_during_logical_backup_capture");
+  const client = new Client(postgresClientConfig(connection));
+  client.on("error", () => {}); // Loss is also observed by synchronizedCapture; never log server output.
+  await client.connect();
+  let source;
+  try {
+    source = await dump(client, connection, directory, { timeoutMs: Math.min(600000, authority.cutoff - Date.now()) });
+    revisedCaptureAuthority();
+  } finally { await client.end(); }
 
   const manifest = {
-    format: 2,
+    format: 3,
     provenance: "production",
     recovery_profile: recoveryProfile,
     project_ref: EXPECTED_PROJECT_REF,
     captured_at: new Date().toISOString(),
     supabase_cli: EXPECTED_CLI_VERSION,
-    source: after,
+    consistency: "exported-snapshot-v1-bounded-database",
+    source,
     files: fileEvidence(directory),
   };
   const manifestPath = path.join(directory, "recovery-manifest.json");
@@ -439,10 +499,48 @@ async function capture(directoryArg) {
   process.stdout.write(`SKILLMINT_PRODUCTION_BACKUP_CAPTURE=PASS\nBACKUP_DIRECTORY=${directory}\n`);
 }
 
+function revisedCaptureAuthority() {
+  const file = process.env.SKILLMINT_SYNCHRONIZED_RECOVERY_AUTHORIZATION;
+  assert.ok(file, "fresh_synchronized_recovery_authorization_required");
+  assertOutsideRepository(path.dirname(file));
+  const stat = fs.lstatSync(file);
+  assert.ok(stat.isFile() && !stat.isSymbolicLink() && (stat.mode & 0o077) === 0
+    && stat.uid === process.getuid(), "recovery_authority_must_be_private_regular_owner_file");
+  const authority = JSON.parse(fs.readFileSync(file, "utf8"));
+  return validateRevisedAuthority(authority, digest([
+    sha256(import.meta.filename), sha256(path.join(import.meta.dirname, "recovery-snapshot.mjs")),
+  ]));
+}
+
+function validateRevisedAuthority(authority, procedureHash, now = Date.now()) {
+  assert.equal(authority.scope, "synchronized-recovery-only", "recovery_authority_scope_invalid");
+  assert.equal(authority.procedure_sha256, procedureHash, "recovery_authority_procedure_mismatch");
+  assert.ok(typeof authority.ddl_role_freeze_evidence === "string" && authority.ddl_role_freeze_evidence.length >= 30,
+    "independent_ddl_role_freeze_evidence_required");
+  const start = Date.parse(authority.start);
+  const end = Date.parse(authority.end);
+  const retention = Date.parse(authority.retention_deadline);
+  const cutoff = end - 30 * 60000;
+  assert.ok(Number.isFinite(start) && Number.isFinite(end) && end > start && end - start <= 150 * 60000,
+    "recovery_authority_window_invalid");
+  assert.ok(Number.isFinite(retention) && retention >= end && retention <= start + 24 * 3600000,
+    "recovery_authority_retention_invalid");
+  assert.ok([authority.operator, authority.recovery_owner].every((value) => typeof value === "string" && value.trim().length > 0),
+    "recovery_authority_named_owner_required");
+  assert.ok(now >= start && now < cutoff, "recovery_authority_not_active_or_cleanup_reserve");
+  assert.ok(cutoff - now >= 10 * 60000, "insufficient_capture_and_failure_budget");
+  return { cutoff };
+}
+
 function loadManifest(directory) {
   const manifestPath = path.join(directory, "recovery-manifest.json");
   const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   const provenance = manifestProvenance(manifest);
+  if (manifest.format === 3) {
+    assert.equal(manifest.consistency, "exported-snapshot-v1-bounded-database", "backup_consistency_required");
+    assert.ok(manifest.source?.provider_roles && manifest.source?.public_catalog
+      && manifest.source?.recovery_counts && Array.isArray(manifest.source?.sequences), "snapshot_manifest_incomplete");
+  }
   assert.equal(manifest.project_ref, EXPECTED_PROJECT_REF, "backup_project_ref_mismatch");
   assert.equal(manifest.supabase_cli, EXPECTED_CLI_VERSION, "backup_cli_version_mismatch");
   assert.equal(manifest.recovery_profile ?? "pre-repair-v15", recoveryProfile, "backup_recovery_profile_mismatch");
@@ -461,7 +559,7 @@ function manifestProvenance(manifest) {
     assert.ok(manifest.synthetic_only === undefined || typeof manifest.synthetic_only === "boolean", "legacy_manifest_provenance_ambiguous");
     return manifest.synthetic_only === true ? "synthetic" : "historical-unclassified";
   }
-  assert.equal(manifest.format, 2, "backup_manifest_format_invalid");
+  assert.ok([2, 3].includes(manifest.format), "backup_manifest_format_invalid");
   assert.ok(["synthetic", "production"].includes(manifest.provenance), "backup_manifest_provenance_required");
   assert.equal(manifest.synthetic_only, undefined, "backup_manifest_provenance_ambiguous");
   return manifest.provenance;
@@ -530,7 +628,7 @@ function prepareLocalManagedSchemaCompatibility() {
   }
 }
 
-function restoreSql(directory) {
+function restoreSql(directory, synchronized = false) {
   const sourceData = fs.readFileSync(path.join(directory, "data.sql"), "utf8");
   const compatibleData = omitEmptyCopyBlocks(sourceData);
   run("psql", [
@@ -543,6 +641,7 @@ function restoreSql(directory) {
     ...localPsqlArgs(),
     "--single-transaction",
     "--variable", "ON_ERROR_STOP=1",
+    ...(synchronized ? ["--command", "alter default privileges for role postgres in schema public revoke all on tables from public, anon, authenticated, service_role"] : []),
     "--file", path.join(directory, "schema.sql"),
     "--command", "SET session_replication_role = replica",
     "--file", "/dev/stdin",
@@ -703,6 +802,7 @@ async function restore(directoryArg) {
   }
   const directory = ensurePrivateDirectory(directoryArg);
   const manifest = loadManifest(directory);
+  if (manifest.format === 3 && manifest.provenance === "production") revisedCaptureAuthority();
   assertPinnedCli();
   run("psql", ["--version"]);
   if (await isPortOpen(LOCAL_DATABASE.port)) fail("local_postgres_port_54322_already_in_use");
@@ -711,16 +811,45 @@ async function restore(directoryArg) {
   let started = false;
   try {
     run("supabase", ["init"], { cwd: workdir });
-    run("supabase", ["start"], { cwd: workdir, timeout: 300000 });
+    run("supabase", ["start", "--exclude",
+      "edge-runtime,gotrue,imgproxy,kong,logflare,mailpit,postgres-meta,postgrest,realtime,storage-api,studio,supavisor,vector"],
+    { cwd: workdir, timeout: 300000 });
     started = true;
     prepareLocalManagedSchemaCompatibility();
-    restoreSql(directory);
+    restoreSql(directory, manifest.format === 3);
     restoreGlobalEventTrigger();
     const restored = await localEvidence();
+    if (manifest.format === 3) {
+      const client = new Client(LOCAL_DATABASE);
+      await client.connect();
+      try {
+        const localSequences = await sequencePlan(client);
+        assert.equal(digest(localSequences), digest(manifest.source.sequences), "restored_sequence_definition_or_snapshot_max_mismatch");
+        await client.query("begin");
+        try {
+          for (const sequence of localSequences) {
+            await client.query("select pg_catalog.setval($1::regclass,$2::bigint,$3)", [qualified(sequence.sequence),
+              sequence.snapshot_max === "0" ? "1" : sequence.snapshot_max, sequence.snapshot_max !== "0"]);
+          }
+          await client.query("commit");
+        } catch (error) { await client.query("rollback"); throw error; }
+        assert.equal(digest(await roleEvidence(client)), digest(manifest.source.provider_roles), "restored_provider_role_baseline_mismatch");
+        const catalog = await publicCatalog(client);
+        if (manifest.provenance === "synthetic" && digest(catalog) !== digest(manifest.source.public_catalog)) {
+          const source = new Map(manifest.source.public_catalog.map((row) => [`${row.kind}:${row.name}`, row.detail]));
+          const target = new Map(catalog.map((row) => [`${row.kind}:${row.name}`, row.detail]));
+          // Fixture diagnostics contain object names only, never row/config values.
+          console.error("SYNTHETIC_CATALOG_DIFF=" + JSON.stringify([...new Set([...source.keys(), ...target.keys()])]
+            .filter((key) => source.get(key) !== target.get(key))));
+        }
+        assert.equal(digest(catalog), digest(manifest.source.public_catalog), "restored_snapshot_public_catalog_mismatch");
+        assert.equal(digest(await recoveryCounts(client)), digest(manifest.source.recovery_counts), "restored_snapshot_component_counts_mismatch");
+      } finally { await client.end(); }
+    }
     assert.deepEqual(restored.migrations, expectedMigrations(), "restored_migration_history_mismatch");
     assertDeletionContract(restored.account_deletion_profile);
     assert.deepEqual(restored.public_tables, EXPECTED_PUBLIC_TABLES, "restored_public_table_catalog_mismatch");
-    assert.deepEqual(restored.row_counts, manifest.source.row_counts, "restored_row_count_mismatch");
+    assert.equal(digest(restored.row_counts), digest(manifest.source.row_counts), "restored_row_count_mismatch");
     assert.equal(restored.function_contract.length, 1, "restored_rls_auto_enable_function_missing");
     assert.equal(restored.function_contract[0].owner, "postgres", "restored_rls_auto_enable_owner_mismatch");
     assert.equal(restored.function_contract[0].prosecdef, true, "restored_rls_auto_enable_security_definer_mismatch");
@@ -758,7 +887,7 @@ async function restore(directoryArg) {
     ], "restored_local_role_privilege_mismatch");
     assert.ok(restored.rls.every((row) => row.relrowsecurity === true), "restored_public_table_without_rls");
     const label = manifest.provenance === "synthetic" ? "SKILLMINT_SYNTHETIC_RECOVERY_DRILL"
-      : manifest.provenance === "production" ? "SKILLMINT_PRODUCTION_RECOVERY_DRILL"
+      : manifest.provenance === "production" && manifest.format === 3 ? "SKILLMINT_PRODUCTION_RECOVERY_DRILL"
         : "SKILLMINT_HISTORICAL_RECOVERY_DRILL";
     process.stdout.write(`${label}=PASS\nRECOVERY_PROFILE=${recoveryProfile}\nSOURCE_CAPTURED_AT=${manifest.captured_at}\n`);
   } finally {
@@ -774,6 +903,21 @@ async function restore(directoryArg) {
 }
 
 async function selfTest() {
+  assert.throws(() => canonicalBuildIdConstraint("CHECK (true)"), /frozen_build_id_constraint_drift/u);
+  const now = Date.now();
+  const authority = { scope: "synchronized-recovery-only", procedure_sha256: "synthetic-hash",
+    operator: "synthetic operator", recovery_owner: "synthetic recovery owner",
+    ddl_role_freeze_evidence: "Synthetic independently reviewed evidence reference only",
+    start: new Date(now - 60000).toISOString(), end: new Date(now + 149 * 60000).toISOString(),
+    retention_deadline: new Date(now + 23 * 3600000).toISOString() };
+  validateRevisedAuthority(authority, "synthetic-hash", now);
+  for (const [key, value] of [["scope", "old-recovery"], ["procedure_sha256", "expired-hash"],
+    ["ddl_role_freeze_evidence", ""], ["operator", ""], ["recovery_owner", ""],
+    ["start", new Date(now + 60000).toISOString()], ["end", new Date(now - 60000).toISOString()],
+    ["retention_deadline", new Date(now + 25 * 3600000).toISOString()]]) {
+    assert.throws(() => validateRevisedAuthority({ ...authority, [key]: value }, "synthetic-hash", now));
+  }
+  assert.throws(() => validateRevisedAuthority(authority, "synthetic-hash", now + 120 * 60000), /cleanup_reserve/u);
   assert.equal(expectedMigrations("pre-repair-v15").at(-1), "20260912001400");
   assert.equal(expectedMigrations("pre-repair-v15").length, 16);
   assert.equal(expectedMigrations("post-repair-v15").length, 17);
@@ -842,6 +986,7 @@ async function selfTest() {
   assert.equal(syntheticTransport.childEnv.SKILLMINT_PRODUCTION_DB_PASSWORD, undefined);
   assert.equal(syntheticTransport.generatorEnv.PGPASSWORD, undefined);
   assert.equal(syntheticTransport.generatorEnv.SKILLMINT_PRODUCTION_DB_PASSWORD, undefined);
+  assert.ok(Object.keys(syntheticTransport.generatorEnv).every((key) => !key.startsWith("PG")), "ambient_libpq_configuration_must_not_reach_generator");
   assert.throws(
     () => assertProductionConnection(
       `postgresql://postgres.${EXPECTED_PROJECT_REF}@aws-0-synthetic.pooler.supabase.com:5432/postgres?sslmode=require&sslrootcert=${encodeURIComponent(import.meta.filename)}`,
@@ -869,6 +1014,10 @@ async function selfTest() {
   assert.ok(!compatibleFixture.includes("public.empty_table"));
   assert.ok(compatibleFixture.includes("COPY public.nonempty_table"));
   assert.ok(compatibleFixture.includes("\n1\n\\.\n"));
+  const allocatorText = "SELECT pg_catalog.setval('public.fake', 900, true);";
+  assert.equal(snapshotSequenceSql(`COPY public.fixture (value) FROM stdin;\n${allocatorText}\n\\.\n`, []),
+    `COPY public.fixture (value) FROM stdin;\n${allocatorText}\n\\.\n`, "COPY_payload_must_not_be_rewritten");
+  assert.throws(() => snapshotSequenceSql(`${allocatorText}\n`, []), /unreviewed_sequence_set_statement/u);
   const syntheticSensitiveInput = "synthetic-sensitive-row-value";
   assert.throws(
     () => run(process.execPath, [
@@ -964,6 +1113,7 @@ function startSyntheticPostgres(name, fixtureDirectory, network, protocolFlags =
     + protocolFlags.map((flag) => ` -c ${flag}`).join("");
   const result = run("docker", [
     "run", "--detach", "--name", name,
+    "--publish", "127.0.0.1::5432",
     "--network", network,
     "--network-alias", "synthetic-hostname-mismatch",
     "--env", "POSTGRES_PASSWORD",
@@ -978,7 +1128,107 @@ function startSyntheticPostgres(name, fixtureDirectory, network, protocolFlags =
   return "5432";
 }
 
-function transportTest() {
+async function snapshotFixtures(config, connectionString, directory, network) {
+  const connect = async () => { const c = new Client(config); c.on("error", () => {}); await c.connect(); return c; };
+  const writer = await connect();
+  const exporter = await connect();
+  const imported = await connect();
+  let expired;
+  try {
+    await writer.query("create table public.snapshot_fixture(id integer primary key, value text); insert into public.snapshot_fixture values (1,'before'),(2,'before'); create sequence public.fixture_id_seq owned by public.snapshot_fixture.id");
+    await synchronizedCapture(exporter, async ({ snapshot, signal, roles, sequences, assertAlive }) => {
+      expired = snapshot;
+      await writer.query("update public.snapshot_fixture set value='after'"); // Same row count, different contents.
+      await writer.query("select setval('public.fixture_id_seq',10000)");
+      assert.equal(sequences[0].snapshot_max, "2", "sequence_recovery_must_use_snapshot_rows_not_live_allocator");
+      await imported.query("begin isolation level repeatable read read only");
+      await imported.query(`set transaction snapshot '${snapshot}'`);
+      assert.deepEqual((await imported.query("select value from public.snapshot_fixture order by id")).rows,
+        [{ value: "before" }, { value: "before" }]);
+      await imported.query("rollback");
+      await writer.query("set lock_timeout='100ms'");
+      await assert.rejects(() => writer.query("truncate public.snapshot_fixture"), { code: "55P03" });
+      await assert.rejects(() => writer.query("alter table public.snapshot_fixture alter column value type varchar(100)"), { code: "55P03" });
+      await writer.query("create role snapshot_custom_role");
+      assert.notEqual(digest(await roleEvidence(writer)), digest(roles), "role_drift_must_be_observable");
+      await writer.query("drop role snapshot_custom_role");
+      const catalog = await publicCatalog(exporter);
+      await writer.query("grant select(value) on public.snapshot_fixture to public");
+      assert.notEqual(digest(await publicCatalog(writer)), digest(catalog), "column_acl_drift_must_be_observable");
+      await writer.query("revoke select(value) on public.snapshot_fixture from public");
+      await writer.query("create table public.concurrent_ddl(id integer)");
+      assert.notEqual(digest(await publicCatalog(writer)), digest(catalog), "ddl_drift_must_be_observable");
+      await writer.query("drop table public.concurrent_ddl");
+      await secureDumpFile(connectionString, config.password, path.join(directory, "snapshot.sql"),
+        ["--schema", "public", "--data-only", "--use-copy"], { network, snapshot, sequences, signal });
+      const sql = fs.readFileSync(path.join(directory, "snapshot.sql"), "utf8");
+      assert.ok(sql.includes("1\tbefore") && sql.includes("2\tbefore") && !sql.includes("\tafter"), "actual_pg_dump_did_not_import_snapshot");
+      assert.ok(!sql.includes("pg_catalog.setval("), "live_sequence_allocator_must_not_enter_dump");
+      const restoredDatabase = `snapshot_restore_fixture_${process.pid}`;
+      await writer.query(`create database ${restoredDatabase}`);
+      try {
+        const host = new URL(connectionString).hostname;
+        run("docker", ["exec", "--interactive", host, "psql", "-U", "postgres", "-d", restoredDatabase,
+          "-v", "ON_ERROR_STOP=1"], { input: "create table public.snapshot_fixture(id integer primary key,value text);\n"
+            + "create sequence public.fixture_id_seq owned by public.snapshot_fixture.id;\n" + sql,
+          errorLabel: "synthetic_nonempty_snapshot_restore_failed" });
+        const recovered = new Client({ ...config, database: restoredDatabase });
+        await recovered.connect();
+        try {
+          assert.deepEqual((await recovered.query("select value from public.snapshot_fixture order by id")).rows,
+            [{ value: "before" }, { value: "before" }], "restored_snapshot_values_changed");
+          await recovered.query("select setval('public.fixture_id_seq',$1::bigint,true)", [sequences[0].snapshot_max]);
+          assert.equal((await recovered.query("select nextval('public.fixture_id_seq')::text as next")).rows[0].next, "3");
+        } finally { await recovered.end(); }
+      } finally { await writer.query(`drop database ${restoredDatabase}`); }
+      await assertAlive();
+    });
+    await assert.rejects(() => secureDumpFile(connectionString, config.password, path.join(directory, "expired.sql"),
+      ["--schema", "public"], { network, snapshot: expired }), /secure_pg_dump_subprocess_failed/u);
+    assert.ok(!fs.existsSync(path.join(directory, "expired.sql")), "partial_expired_dump_retained");
+    assert.throws(() => snapshotArgument("bad; command"), /snapshot_id_invalid/u);
+    await writer.query("create sequence public.unsupported_sequence");
+    await writer.query("select nextval('public.unsupported_sequence')");
+    await assert.rejects(() => synchronizedCapture(exporter, () => assert.fail("sequence capture must not run")), /unowned_sequence_unsupported/u);
+    await writer.query("drop sequence public.unsupported_sequence");
+    const largeObject = (await writer.query("select pg_catalog.lo_create(0) as oid")).rows[0].oid;
+    await assert.rejects(() => synchronizedCapture(exporter, () => assert.fail("large object capture must not run")), /large_objects_unsupported/u);
+    await writer.query("select pg_catalog.lo_unlink($1)", [largeObject]);
+    await writer.query("create sequence public.unsupported_sequence increment 2 owned by public.snapshot_fixture.id");
+    await assert.rejects(() => synchronizedCapture(exporter, () => assert.fail("unsafe allocator capture must not run")), /sequence_allocator_unsupported/u);
+    await writer.query("drop sequence public.unsupported_sequence");
+    await writer.query("create role snapshot_custom_role");
+    await assert.rejects(() => synchronizedCapture(exporter, () => assert.fail("custom role capture must not run")), /custom_roles_unsupported/u);
+    await writer.query("drop role snapshot_custom_role");
+    await writer.query("create role supabase_backdoor");
+    await assert.rejects(() => synchronizedCapture(exporter, () => assert.fail("prefixed custom role capture must not run")), /custom_roles_unsupported/u);
+    await writer.query("drop role supabase_backdoor");
+    await assert.rejects(() => synchronizedCapture(exporter, async ({ assertAlive }) => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      await assertAlive();
+    }, { timeoutMs: 20 }), /exporter_lost_or_deadline/u);
+    await assert.rejects(() => synchronizedCapture(exporter, async ({ snapshot, signal, sequences }) => {
+      await secureDumpFile(connectionString, config.password, path.join(directory, "cancelled.sql"),
+        ["--schema", "public", "--data-only", "--use-copy"], { network, snapshot, signal, sequences });
+    }, { timeoutMs: 20 }), /secure_pg_dump_subprocess_failed|exporter_lost_or_deadline/u);
+    assert.ok(!fs.existsSync(path.join(directory, "cancelled.sql")), "cancelled_component_retained");
+    const interrupted = await connect();
+    await assert.rejects(() => synchronizedCapture(interrupted, async ({ signal, assertAlive }) => {
+      await interrupted.end();
+      assert.ok(signal.aborted);
+      await assertAlive();
+    }), /exporter_lost_or_deadline/u);
+    await assert.rejects(() => synchronizedCapture(exporter, async () => { throw new Error("synthetic_incomplete_capture"); }), /synthetic_incomplete_capture/u);
+    assert.equal((await exporter.query("show transaction_read_only")).rows[0].transaction_read_only, "off", "failed_capture_transaction_not_closed");
+    process.stdout.write("SYNCHRONIZED_RECOVERY_CONCURRENCY_FIXTURES=PASS\n");
+  } finally {
+    await imported.end(); await exporter.end();
+    await writer.query("drop table if exists public.snapshot_fixture; drop role if exists snapshot_custom_role; drop sequence if exists public.unsupported_sequence");
+    await writer.end();
+  }
+}
+
+async function transportTest() {
   assertPinnedCli();
   run("docker", ["version"], { errorLabel: "docker_unavailable" });
   const fixtureDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "skillmint-tls-transport-"));
@@ -1001,7 +1251,7 @@ function transportTest() {
     ], { errorLabel: "synthetic_server_key_generation_failed" });
     fs.writeFileSync(
       path.join(fixtureDirectory, "server.ext"),
-      `subjectAltName=DNS:${strongContainer},DNS:${weakContainer}\nextendedKeyUsage=serverAuth\n`,
+      `subjectAltName=DNS:${strongContainer},DNS:${weakContainer},DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth\n`,
       { mode: 0o600 },
     );
     run("openssl", [
@@ -1025,9 +1275,13 @@ function transportTest() {
     const connection = (host, port, ca) =>
       `postgresql://postgres@${host}:${port}/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(ca)}`;
     const strongUrl = connection(strongContainer, strongPort, path.join(fixtureDirectory, "ca.crt"));
-    secureDumpFile(strongUrl, "synthetic-only-password", path.join(fixtureDirectory, "valid.sql"), ["--schema", "public"], { network });
+    await secureDumpFile(strongUrl, "synthetic-only-password", path.join(fixtureDirectory, "valid.sql"), ["--schema", "public"], { network });
     assert.ok(fs.statSync(path.join(fixtureDirectory, "valid.sql")).size > 0, "valid_tls_dump_empty");
-    assert.throws(
+    const port = JSON.parse(run("docker", ["inspect", strongContainer]).stdout)[0].NetworkSettings.Ports["5432/tcp"][0].HostPort;
+    await snapshotFixtures({ host: "127.0.0.1", port: Number(port), user: "postgres", database: "postgres",
+      password: "synthetic-only-password", ssl: { ca: fs.readFileSync(path.join(fixtureDirectory, "ca.crt"), "utf8"),
+        rejectUnauthorized: true, minVersion: "TLSv1.2" } }, strongUrl, fixtureDirectory, network);
+    await assert.rejects(
       () => secureDumpFile(
         connection(strongContainer, strongPort, path.join(fixtureDirectory, "wrong-ca.crt")),
         "synthetic-only-password",
@@ -1037,7 +1291,7 @@ function transportTest() {
       ),
       /secure_pg_dump_subprocess_failed/,
     );
-    assert.throws(
+    await assert.rejects(
       () => secureDumpFile(
         connection("synthetic-hostname-mismatch", strongPort, path.join(fixtureDirectory, "ca.crt")),
         "synthetic-only-password",
@@ -1051,7 +1305,7 @@ function transportTest() {
     const weakPort = startSyntheticPostgres(weakContainer, fixtureDirectory, network, [
       "ssl_min_protocol_version=TLSv1", "ssl_max_protocol_version=TLSv1.1",
     ]);
-    assert.throws(
+    await assert.rejects(
       () => secureDumpFile(
         connection(weakContainer, weakPort, path.join(fixtureDirectory, "ca.crt")),
         "synthetic-only-password",
@@ -1087,6 +1341,7 @@ async function main() {
     assertDeletionContract(evidence.account_deletion_profile);
     assert.ok(Object.values(evidence.row_counts).every((count) => count === "0"), "synthetic_source_requires_empty_tables");
     assert.equal(evidence.function_contract.length, 0, "synthetic_source_function_already_exists");
+    prepareLocalManagedSchemaCompatibility();
     run("psql", [...localPsqlArgs("supabase_admin"), "--single-transaction", "--variable", "ON_ERROR_STOP=1", "--command", `
       create function public.rls_auto_enable() returns event_trigger
       language plpgsql security definer set search_path = pg_catalog as $fixture$
@@ -1140,6 +1395,33 @@ async function main() {
     process.stdout.write("SYNTHETIC_RECOVERY_EXPORT=PASS\n");
     return;
   }
+  if (mode === "--synchronized-synthetic-export" && directory) {
+    assert.equal(process.env.SKILLMINT_ALLOW_LOCAL_DB_RESET, "YES_RESET_LOCAL_SKILLMINT_DB", "synthetic_export_guard_required");
+    assertPinnedCli();
+    const evidence = await localEvidence();
+    assertExpectedSource(evidence);
+    assert.ok(Object.values(evidence.row_counts).every((count) => count === "0"), "synthetic_export_requires_empty_application_and_auth_tables");
+    const target = ensurePrivateDirectory(directory, { create: true });
+    assert.equal(fs.readdirSync(target).length, 0, "synthetic_export_directory_must_start_empty");
+    const root = process.env.SKILLMINT_SYNTHETIC_ROOT_CA;
+    assert.ok(root && path.isAbsolute(root) && fs.lstatSync(root).isFile(), "synthetic_root_ca_required");
+    const connection = { connectionString: `postgresql://postgres@127.0.0.1:54322/postgres?sslmode=verify-full&sslrootcert=${encodeURIComponent(root)}`,
+      password: LOCAL_DATABASE.password };
+    const config = postgresClientConfig(connection);
+    const client = new Client(config);
+    client.on("error", () => {});
+    await client.connect();
+    let source;
+    try { source = await dump(client, connection, target, { syntheticLocal: true }); } finally { await client.end(); }
+    fs.writeFileSync(path.join(target, "recovery-manifest.json"), `${JSON.stringify({
+      format: 3, consistency: "exported-snapshot-v1-bounded-database", recovery_profile: recoveryProfile,
+      provenance: "synthetic", project_ref: EXPECTED_PROJECT_REF, supabase_cli: EXPECTED_CLI_VERSION,
+      captured_at: new Date().toISOString(), source, files: fileEvidence(target),
+    }, null, 2)}\n`, { mode: 0o600 });
+    loadManifest(target);
+    process.stdout.write("SYNCHRONIZED_SYNTHETIC_RECOVERY_EXPORT=PASS\n");
+    return;
+  }
   if (mode === "--verify-local-profile") {
     const client = new Client(LOCAL_DATABASE);
     await client.connect();
@@ -1159,11 +1441,17 @@ async function main() {
   if (mode === "--capture" && directory) return capture(directory);
   if (mode === "--restore" && directory) return restore(directory);
   fail(
-    "usage: node scripts/production-logical-recovery-drill.mjs --self-test | --transport-test | --verify-local-profile | --prepare-synthetic-source | --synthetic-export /absolute/private/dir | --capture /absolute/private/dir | --restore /absolute/private/dir [--recovery-profile post-repair-v15|pre-repair-v15]",
+    "usage: node scripts/production-logical-recovery-drill.mjs --self-test | --transport-test | --verify-local-profile | --prepare-synthetic-source | --synthetic-export /absolute/private/dir | --synchronized-synthetic-export /absolute/private/dir | --capture /absolute/private/dir | --restore /absolute/private/dir [--recovery-profile post-repair-v15|pre-repair-v15]",
   );
 }
 
 main().catch((error) => {
+  if (process.argv.includes("--capture") || process.argv.includes("--restore")) {
+    const code = error instanceof assert.AssertionError ? error.message.split("\n")[0] : "";
+    console.error(/^[a-z][a-z0-9_]+$/u.test(code) ? code : "RECOVERY_OPERATION_FAILED_PRIVATE_OUTPUT_SUPPRESSED");
+    process.exitCode = 1;
+    return;
+  }
   console.error(redact(
     error instanceof Error ? error.message : error,
     [process.env.SKILLMINT_PRODUCTION_DB_PASSWORD],

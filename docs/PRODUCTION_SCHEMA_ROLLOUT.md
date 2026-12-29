@@ -616,7 +616,144 @@ and obtain a separately reviewed shared-snapshot/consistency procedure; do not
 silently certify a concurrent multi-component capture. No such interval or
 Production capture has been authorized by PR #207.
 
-### Proposed V16 recovery-only authorization — unsigned
+### Synchronized recovery engineering — pending protected review
+
+This **unmerged** correction supersedes the proposed new-capture mechanism
+above only after protected review and merge. PR #207 is merged at
+`10a6d53509e3fcdfba50f502eaab7ff4ab8aa47a`; this branch is not yet main or
+Production recovery evidence. No Production connection or credential access
+was made. The December 30 approval must **not** transfer to the revised procedure.
+
+**Design decision.** Retain the four database dump files and historical restore
+ordering rather than introduce a unified archive/restore engine. A unified
+`pg_dump` would reduce process count but still excludes global roles and does
+not snapshot sequences or external state. New format-3 captures use one
+`REPEATABLE READ READ ONLY` exporter, held open while every actual `pg_dump`
+imports its validated `--snapshot` argument. Source inventory, counts, migration
+history, function/security evidence and catalog reads use that same transaction.
+The CLI remains `2.109.1`; it generates scripts only. The existing digest-pinned
+dump image enforces `verify-full`, the trusted CA and TLS 1.2 minimum. An argv
+guard checks the effective `pg_dump` invocation, not merely wrapper flags.
+Children run asynchronously; exporter loss/deadline cancels the child and
+removes its incomplete component. No manifest is published for an incomplete
+capture. Capture has a ten-minute bound, separate statement/lock bounds and an
+authorization cutoff that reserves the final 30 minutes for cleanup.
+
+**Transactional data and DDL.** Relation names are probed in a separate read-only
+transaction. The exporter obtains bounded `ACCESS SHARE ... NOWAIT` locks before
+its first snapshot-bearing query, checks relation inventory again, then exports.
+This ordering avoids the pre-lock `TRUNCATE`/rewrite snapshot race. Locks prevent
+truncation, rewriting and dropping of captured relations while ordinary DML,
+including Auth row activity, may continue. PostgreSQL catalog/internal lookup
+behavior still prevents an unconditional concurrent-DDL guarantee. Independent
+operator evidence of **no schema/function/role/membership/GRANT/REVOKE/default-
+privilege DDL across all components, including provider jobs**, remains required.
+Before/after catalog hashes are drift tripwires, not proof against transient
+DDL. A signed window or an evidence-reference string alone does not establish
+that freeze. If it cannot be evidenced, certification remains BLOCKED.
+
+**Global roles.** `pg_dumpall` has no shared-snapshot option. Format 3 therefore
+does not dump or recreate global roles: `roles.sql` explicitly records that it
+is a no-op, not a global backup. Only the exact reviewed PostgreSQL/Supabase
+role-name allowlist is accepted. Attributes, role configuration, database-role
+settings and membership edges (grantor plus ADMIN/INHERIT/SET options) are read
+from the snapshot and must exactly match the isolated provider baseline after
+restore. Custom roles, custom prefixed roles or any baseline divergence fail
+closed. There is no silent membership/privilege normalization. Legacy manifests
+retain their original role-file restoration; their success is labeled historical,
+not new synchronized Production certification.
+
+**Sequences.** Sequence state is not MVCC data. Managed Auth and provider fixtures
+contain owned sequences even though application IDs are UUIDs. New captures
+support only a single owned integer column, ascending increment 1, start/minimum
+1 and no cycle, with headroom below both sequence and column limits. Live
+`setval` output is removed only outside COPY blocks and only for inventoried
+sequences. Restore reconstructs the allocator from the **snapshot row maximum**
+(empty table: value 1, not yet called). Unsupported/unowned/exhausted sequences
+fail closed. This guarantees the next recovered allocator value does not collide
+with recovered rows; it does **not** preserve historical gaps, live allocator
+state or IDs previously observed by external systems/deleted rows. It is not a
+full-cluster point-in-time guarantee. Any workflow requiring those properties
+needs a separate reviewed recovery design before certification.
+
+**Catalog and external scope.** Capture/restore compares counts for every included
+ordinary/partitioned relation, exact history and the repaired deletion contract,
+plus schemas/types, relation and column ACLs, owners, RLS/policies, defaults,
+functions, constraints, indexes and triggers in the included data schemas.
+Provider-managed Auth/Storage schema definitions are supplied by the pinned local
+baseline; any incompatibility fails rather than silently certifying a partial
+recovery. The existing two precisely checked Auth-column compatibility additions
+and exact `ensure_rls` reconstruction remain. Large objects are unsupported and
+their presence fails capture before any dump. Storage metadata is database state;
+object bytes, vector-table exclusions, hosted Auth/provider settings, passwords,
+secrets, external queues/actions, Edge Functions, DNS and application hosting
+are **not** recovered. Restored Auth rows are not proof that email, OAuth,
+sessions or external delivery operate. Restored job metadata must never be run
+against real endpoints during a drill. Full-service recovery remains unproved.
+
+Official basis: PostgreSQL [exported snapshots](https://www.postgresql.org/docs/17/functions-admin.html#FUNCTIONS-SNAPSHOT-SYNCHRONIZATION),
+[pg_dump](https://www.postgresql.org/docs/17/app-pgdump.html),
+[MVCC DDL caveats](https://www.postgresql.org/docs/17/mvcc-caveats.html),
+[sequence isolation limits](https://www.postgresql.org/docs/17/transaction-iso.html)
+and [global objects](https://www.postgresql.org/docs/17/app-pg-dumpall.html);
+Supabase [backup/restore boundaries](https://supabase.com/docs/guides/platform/migrating-within-supabase/backup-restore).
+
+**Local engineering evidence (December 29).** The strict-TLS concurrent fixture
+passed same-count updates, snapshot import into the actual dump subprocess,
+non-empty isolated data restoration and next-allocator verification. Truncate/
+rewrite lock failures, new-table/column-ACL/role drift, custom and prefixed roles,
+unsafe/unowned sequences, large objects, expired/invalid snapshots, exporter
+interruption, timeout/cancellation and incomplete-capture paths are exercised.
+Wrong CA, hostname mismatch and TLS 1.1-only endpoints remain rejected.
+
+The complete five-component format-3 post-repair synthetic export/restoration
+passed exact 17-version history, counts, all collected catalog/owner/ACL/RLS
+evidence, provider roles/memberships/settings, allocator reconstruction and the
+Issue #195 repaired deletion contract. The expanded comparison initially caught
+real local restore-role default-table-privilege leakage. Format 3 now clears
+only that isolated restore context before creating application tables; the dump
+then reinstates the exact source default privileges and the full comparison must
+pass. Historical restoration is unchanged. PostgreSQL also reparsed the frozen
+V5 build-ID CHECK into a flattened AND tree; exactly those two literal equivalent
+renderings are canonicalized, while any changed check fails. No generalized
+constraint stripping or ACL normalization masks a difference.
+
+Independent read-only review found no remaining blocking code findings.
+Both recovery profile self-tests, all three migration drift scenarios, the local
+post-repair V16-only inventory/replay/rollback, 10 OAuth, 9 account-deletion,
+16 Proof Brief and 23 recruiter-evidence database checks passed. Lock rehearsal
+measured 4509 ms clean replay, 2728 ms bounded contention failure and 1357 ms
+recovery. Lint/build and dependency audits passed (one pre-existing dashboard
+lint warning; zero audit vulnerabilities). These are **local synthetic** results;
+the PR must separately obtain exact-head protected CI. They are not a Production
+backup, certification or V16 approval. Temporary local-state guards correctly
+failed while CLI `.temp`/`.branches` existed; cleanup must precede final secret
+and rollout-foundation verification rather than weakening those guards.
+
+**Revised unsigned authorization proposal.** After independent review and green
+exact-head CI, obtain fresh founder approval naming the merged commit and the
+digest of `[SHA256(harness), SHA256(recovery-snapshot.mjs)]` encoded as compact
+JSON. No existing window or credential transfers. Approval must explicitly
+accept the bounded sequence/provider/external scope and independently evidenced
+DDL/role freeze. Create a fresh private owner-only authority JSON outside Git:
+`scope: synchronized-recovery-only`, `procedure_sha256`, named `operator` and
+`recovery_owner`, ISO `start`/`end`/`retention_deadline` and
+`ddl_role_freeze_evidence` referencing the reviewed evidence. The harness checks
+these fields before authentication; it does not authenticate an approval or prove
+its evidence true. Founder supervision and policy review remain mandatory.
+
+Retain the conservative **150-minute** budget below: 15 prerequisites/helper,
+20 inventory/capture, 10 integrity/remount, 30 restore, 30 reconciliation,
+15 disposition and final 30 failure/cleanup reserve. Stop new work at minute
+120; do not initiate capture with less than ten minutes before that cutoff.
+Retention is the earliest newly signed deadline, capture commencement plus
+24 hours or mandatory repository disposition. Keep only a certified encrypted
+artifact and its dedicated key; remove the database credential and disposable
+environment after use. Fresh hidden password-only Keychain entry, encrypted
+owner-only storage, FileVault, checksums and independent read-only remount remain
+mandatory. No linked dry run, migration or provider change is authorized here.
+
+### Historical proposed V16 recovery-only authorization — unsigned
 
 This is a proposal for a **new** founder decision, not executable authority.
 No credential helper or Keychain item is created by this proposal.
