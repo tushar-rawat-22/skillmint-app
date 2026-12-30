@@ -580,7 +580,9 @@ run must use `--include-all` and list V16 alone. Execution requires another
 approval naming the exact artifact, target, operator/window, recovery owner
 and abort criteria. No prior authorization or disposed artifact can be reused.
 
-### PR #207 independent-review corrections
+<a id="pr-207-independent-review-corrections"></a>
+
+### Historical PR #207 independent-review corrections
 
 Every database-mutating mode of the V16 integration helper now requires the
 existing exact `SKILLMINT_ALLOW_LOCAL_DB_RESET=YES_RESET_LOCAL_SKILLMINT_DB`
@@ -616,13 +618,20 @@ and obtain a separately reviewed shared-snapshot/consistency procedure; do not
 silently certify a concurrent multi-component capture. No such interval or
 Production capture has been authorized by PR #207.
 
-### Synchronized recovery engineering — pending protected review
+<a id="synchronized-recovery-engineering--pending-protected-review"></a>
 
-This **unmerged** correction supersedes the proposed new-capture mechanism
-above only after protected review and merge. PR #207 is merged at
-`10a6d53509e3fcdfba50f502eaab7ff4ab8aa47a`; this branch is not yet main or
-Production recovery evidence. No Production connection or credential access
-was made. The December 30 approval must **not** transfer to the revised procedure.
+### Synchronized recovery engineering — merged PR #208
+
+This correction supersedes the historical new-capture mechanism above.
+[PR #208](https://github.com/tushar-rawat-22/skillmint-app/pull/208) merged through
+protected main as `6349910f18460469b65a5a3fdc487152b5b3347c`, with a tree identical
+to reviewed head `a1ddada8637f7435ce226a50f30e5c7345c636ea`. Quality,
+migration rehearsal, OAuth, both CodeQL analyzers and Preview passed before
+merge; exact-main quality, OAuth, both analyzers and Production `READY` passed
+after merge. No unresolved review threads or blocking independent findings
+remained. Strict protection and conversation resolution remained enabled; no
+bypass or force-push was used. No Production connection or credential access
+was made. The December 30 approval must **not** transfer to this procedure.
 
 **Design decision.** Retain the four database dump files and historical restore
 ordering rather than introduce a unified archive/restore engine. A unified
@@ -779,7 +788,7 @@ post-repair V16-only inventory/replay/rollback, 10 OAuth, 9 account-deletion,
 measured 4509 ms clean replay, 2728 ms bounded contention failure and 1357 ms
 recovery. Lint/build and dependency audits passed (one pre-existing dashboard
 lint warning; zero audit vulnerabilities). These are **local synthetic** results;
-the PR must separately obtain exact-head protected CI. They are not a Production
+the exact-head protected CI subsequently passed. They are not a Production
 backup, certification or V16 approval. Temporary local-state guards correctly
 failed while CLI `.temp`/`.branches` existed; cleanup must precede final secret
 and rollout-foundation verification rather than weakening those guards.
@@ -807,6 +816,81 @@ artifact and its dedicated key; remove the database credential and disposable
 environment after use. Fresh hidden password-only Keychain entry, encrypted
 owner-only storage, FileVault, checksums and independent read-only remount remain
 mandatory. No linked dry run, migration or provider change is authorized here.
+
+### DDL and role-freeze evidence investigation — December 30
+
+**Verdict: BLOCKED, not evidence of a detected Production change.** Read-only
+review of repository deployment controls and official provider documentation
+does not establish complete audit coverage for this project's privileged actors.
+Reviewed workflows contain no hosted migration execution; local rehearsal does
+not prove that Dashboard users, other SQL clients or provider jobs make no DDL.
+The `ensure_rls` event trigger enforces RLS on selected table creation events;
+it is not a DDL/role audit. Snapshot locks and before/after hashes are necessary
+tripwires, not proof against transient changes across the full capture interval.
+
+Supabase [Platform Audit Logs](https://supabase.com/docs/guides/security/platform-audit-logs)
+cover member Dashboard/API activity and require Team/Enterprise; they do not
+alone establish all SQL/provider activity. [Auth audit logs](https://supabase.com/docs/guides/auth/audit-logs)
+record authentication events, not a complete schema/role freeze.
+[pgAudit](https://supabase.com/docs/guides/database/extensions/pgaudit) has distinct
+DDL and ROLE classes, but this project's effective per-actor configuration,
+coverage, retention, filtering and ingestion completeness were not inspected.
+PostgreSQL [event triggers](https://www.postgresql.org/docs/17/event-trigger-definition.html)
+do not cover shared objects such as global roles. Current provider health is
+not a maintenance freeze or a future no-DDL guarantee.
+
+Before certification, the founder must privately supply existing, redacted
+coverage evidence or separately authorize read-only discovery: actor inventory
+(including provider jobs), effective DDL/ROLE audit coverage, retained complete
+logs including ingestion delay/filtering, deployment/Dashboard/direct-SQL
+controls and provider maintenance scope. Evidence must cover the relation probe
+through final observer, plus audit ingestion delay. A signed assertion, reference
+string, matching row counts or point-in-time activity list is insufficient.
+If coverage is absent or incomplete, stop; do not enable logging, change settings,
+purchase a plan or manufacture retrospective evidence under this authority.
+
+### Fresh recovery-only authorization proposal — unsigned and blocked
+
+This is not permission to authenticate. It requires accepted freeze evidence
+above and a new explicit founder decision. The earlier December 30 authorization
+does not transfer. No current artifact, credential or retention clock is claimed.
+
+| Bound | Proposed value |
+| --- | --- |
+| Reviewed procedure commit | `6349910f18460469b65a5a3fdc487152b5b3347c` |
+| Harness SHA-256 | `f52076345af90a1e48f877683583e0e49afb3baed9e31954675c426a23e4f7fd` |
+| Snapshot module SHA-256 | `267902a2e05da5e7c352bc523f991f617ef94b78dd17600f4ecf1c8c0d4cdd7c` |
+| Procedure digest | `ad895a0df208577b325bfa9cff07e285a00071ad51b2de1afb22ae480e23cfdf` |
+| Proposed 150-minute window | December 31, 2026, 10:00 AM–12:30 PM IST (`04:30–07:00 UTC`) |
+| Stop new work / final reserve | 12:00 PM IST / 12:00–12:30 PM IST |
+| Hard retention ceiling | January 1, 2027, 10:00 AM IST; earlier of capture start +24 hours or mandatory policy disposition |
+| Founder, operator, recovery owner | Tushar Rawat, assisted by Codex under direct supervision |
+
+The digest is SHA-256 of the compact JSON array containing the two file hashes
+in table order. Recompute from the reviewed commit before use; any procedure
+change invalidates this proposal. Plan 15 minutes prerequisites/helper, 20
+inventory/capture, 10 integrity/remount, 30 restore, 30 reconciliation, 15
+disposition and 30 failure/cleanup reserve. Do not start capture after 11:50 AM
+IST or any work after its applicable cutoff. A missed window requires new approval.
+
+Proposed scope: read-only authentication/inventory of exact `skillmint-beta`,
+one fresh encrypted capture, independent checksum/read-only remount and one
+isolated `post-repair-v15` restoration. Require exactly 17 history versions,
+repair `20261210171711` once, V16 absent, exact migration hashes, source snapshot,
+catalog/ownership/effective ACL/RLS/role checks and the repaired deletion contract.
+Accept only the explicitly bounded sequence, external-state and trusted-SQL
+limitations above. Preserve CLI `2.109.1`, verified CA/hostname, `verify-full`,
+TLS 1.2 minimum, FileVault, capacity and owner-only encrypted custody checks.
+
+Only after evidence and approval, validate a new window-specific hidden
+password-only Keychain helper using synthetic round-trip/long-password tests.
+Keep non-secret connection parameters separate; never put passwords in argv,
+history, logs or repository files. Provide the exact helper command then, not
+an expired path now. Remove the database credential and disposable environment
+after use; retain only a certified encrypted artifact and its dedicated key
+until the earliest authorized deadline, then verify exact-artifact disposition.
+No linked dry run, hosted write, migration, real deletion, provider change,
+signup activation, spending or expired credential/artifact reuse is included.
 
 ### Historical proposed V16 recovery-only authorization — unsigned
 
