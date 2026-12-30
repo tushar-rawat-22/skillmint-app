@@ -10,6 +10,36 @@ Include the affected route or component, the conditions needed to reproduce the 
 
 SkillMint is publicly discoverable with controlled account admission. Only the current `main` branch is supported; historical branches and preview artifacts are not maintained releases.
 
+## December 30 dependency correction — PR #209, merged
+
+The development-only transitive `minimatch` advisory
+[GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr)
+affects `>=11.0.0, <11.0.25`. Dependabot's existing `11.0.31` change is
+retained with its attribution. The exact lockfile diff changes three development
+nodes only: `minimatch` `11.0.12` to `11.0.31`, required
+`@isaacs/nonrecursive-glob-match` `1.1.0` to `1.1.14`, and its nested
+`brace-expansion` `5.1.4` to `5.1.6`. No package is added/removed, production
+dependency changes, or application behavior change is intended.
+
+Registry integrity values match the lockfile. The
+[upstream release](https://github.com/isaacs/minimatch/releases/tag/v11.0.31)
+tag and registry `gitHead` identify `cdcd3ab3aefed6df9b4b510b26ddf3313c7071ab`.
+Old/new package script inventories were inspected: maintainer build/test/release
+scripts changed, including `prepare`, but none of these three packages has
+`preinstall`, `install` or `postinstall`. Registry dependencies are not Git-source
+installs; local verification used `npm ci --ignore-scripts`, not those maintainer
+scripts. Registry package integrity is not a claim of a complete upstream code audit.
+
+The original Phase 1A failure was reproduced before correction. Its whole-file
+lock pin is updated only to these reviewed bytes; exact dependency versions,
+development-only flags and absence of install-hook markers are additionally
+asserted. Historical baseline, semver, product and migration pins remain intact.
+Local Phase 1A, lint, build and production/development audits pass, with zero
+audit findings and one pre-existing dashboard lint warning. Independent review
+and exact-head protected CI passed. Founder-authorized protected squash merge
+produced `d1bb132016917f5ee842b06585c2ce1150a16ab6`; post-merge evidence is
+tracked separately from those pre-merge checks.
+
 ## Current boundaries
 
 - Public signup, analytics collection, and payments remain disabled. Candidate-authorized link-only Proof Brief sharing exists; V16's 14-day database expiry enforcement remains pending and unauthorized in Production.

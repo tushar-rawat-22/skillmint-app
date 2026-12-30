@@ -60,7 +60,9 @@ const ACL_NORMALIZATION_SHA256 =
 const BASELINE_PACKAGE_LOCK_SHA256 =
   "e7223d454d346a5f5407a0989731ec7d76964be77c5f16f3bf654f0903441ae5";
 const SECURITY_PACKAGE_LOCK_SHA256 =
-  "6aaed0c61d5401c4ec4b976d40456e5157b7f3a9c16c493bd20d215682f34ea7";
+  // PR #209: reviewed minimatch 11.0.31 and its two required development-only
+  // dependencies; preserve the whole-file pin and every historical baseline.
+  "00bf086ebcde1586e3805b83564eb7dfcb429e19c0180ccc488aa1d715722950";
 
 const FROZEN_MIGRATIONS = [
   {
@@ -1846,8 +1848,17 @@ test("package metadata permits only authorized fixture scripts and audited lock 
     currentLock.packages[
       "node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch"
     ].version,
-    "11.0.12",
+    "11.0.31",
   );
+  for (const [packagePath, version] of [
+    ["node_modules/@isaacs/nonrecursive-glob-match", "1.1.14"],
+    ["node_modules/@typescript-eslint/typescript-estree/node_modules/brace-expansion", "5.1.6"],
+    ["node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch", "11.0.31"],
+  ]) {
+    assert.equal(currentLock.packages[packagePath].version, version);
+    assert.equal(currentLock.packages[packagePath].dev, true);
+    assert.equal(currentLock.packages[packagePath].hasInstallScript, undefined);
+  }
   assert.equal(
     currentLock.packages["node_modules/mammoth/node_modules/argparse"].version,
     "1.0.10",
@@ -1864,7 +1875,7 @@ test("package metadata permits only authorized fixture scripts and audited lock 
     currentLock.packages[
       "node_modules/@typescript-eslint/typescript-estree/node_modules/brace-expansion"
     ].version,
-    "5.1.4",
+    "5.1.6",
   );
 });
 

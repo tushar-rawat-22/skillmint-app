@@ -116,6 +116,29 @@ For V16, the tested logical database path has an approximately 0.41-second local
 
 ## Current launch blocker
 
+### V16 necessity depends on scope — engineering assessment, not release approval
+
+V16 is **not required for every conceivable release**: public discovery pages
+are already live and do not need a new Proof Brief expiry migration. This does
+not clear #130 or approve new accounts/features. For the implemented two-sided
+sharing/recruiter flow, V16 remains a security/acceptance dependency: the app
+checks the 14-day window, but pre-V16 `get_shared_proof_brief(text)` is callable
+by `anon`/`authenticated` through the database API. Hiding links or blocking only
+the Next.js page cannot close that direct boundary or revoke existing grants.
+
+| Possible scope | V16 implication | Decision boundary |
+| --- | --- | --- |
+| Existing public discovery, privacy/support and truthful status | No new dependency on V16 | Preserve current controlled admission; no claim of #130 closure |
+| Candidate-private, no public sharing or recruiter review | Potentially separable in a new reviewed design | Not safely achieved by UI hiding; must independently prove no reachable sharing/RPC grants, including old links, or use a truly disconnected scope |
+| Current two-sided account/share/recruiter product | Required for the promised database-enforced expiry | Fresh recovery certification, separate migration approval and full #130 gates remain |
+
+No restricted release is implemented or approved here. Any future proposal must
+name its explicit feature/data surface, prove server **and direct database**
+denial, preserve frozen contracts, and receive independent privacy/security and
+founder review. Email recovery, abuse controls, persona/owner isolation, deletion,
+accessibility and commercial-hosting gates still apply to an authenticated
+restricted release. Do not reinterpret a smaller scope as permission to waive them.
+
 The controlling public self-service gate is GitHub issue #130. It still needs a founder-controlled real recovery sender/mailbox journey and controlled human acceptance; synthetic email tests do not close it. Issue #195's repair was applied and accepted on December 28 and its specific issue is closed; V16 is a separate pending stage requiring fresh recovery certification and approval. Issue #184 separately blocks paid commercial launch until a zero-cash provider/plan is approved and proven compatible. Until those gates close with evidence, SkillMint may remain publicly viewable but signup must stay controlled and visitor-facing copy must explain the safe next step truthfully.
 
 ### December 30 zero-cost feasibility refinement — not a deployment approval
@@ -142,3 +165,29 @@ controls. Do not send mail, change SMTP/CAPTCHA settings or enable signup from
 this checklist. Existing synthetic coverage and controlled admission remain;
 provider limits and distributed request protection must be verified on the
 selected platform rather than invented with a process-local limiter.
+
+### Application-specific hosting fit — December 30
+
+The current application uses Next.js App Router `16.4.5`, server components,
+cookie-refreshing `proxy.ts`/Supabase SSR, protected Node route handlers and
+`runtime="nodejs"` extraction of up to 4 MiB PDF/DOCX/TXT uploads. It requires
+Node crypto/buffers, package/parser compatibility, private `no-store` responses,
+security headers and callback-origin correctness; a static-only host cannot run
+this authenticated application unchanged.
+
+| Architecture boundary | Netlify Free | Cloudflare Workers Free |
+| --- | --- | --- |
+| Commercial terms / cost | Explicitly permits commercial use; hard 300-credit ceiling, team-wide pause risk | Free quota is bounded; no paid Workers plan assumed |
+| App Router / SSR / route handlers | Official adapter maps them to serverless functions; closest architecture fit, not a SkillMint runtime PASS | Requires reviewed OpenNext compatibility proof, not the historical adapter build |
+| Session proxy and headers | Test cookie refresh and request/response isolation; Netlify evaluates headers/redirects after middleware | Experimental Node middleware support requires exact-version proof |
+| Node extraction and bounded binary requests | Verify actual multipart/base64 limits, parser packaging, CPU/memory and timeout before selection | 10 ms Free CPU makes SSR/parser workloads a measured go/no-go risk; do not assume Node compatibility implies native-addon support |
+| Recovery / secrets / release | Existing Supabase remains separate; new callback origin, sender, secret custody and rollback need explicit approval | Same independent gates; no automatic Auth/SMTP migration |
+
+Official [Next.js mapping and limitations](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/)
+support Netlify as the first candidate for an isolated compatibility proof, not
+as an approved host. No adapter was installed, account created, environment
+copied, domain changed or hosted test run. The proof must pin its reviewed
+adapter despite the provider's auto-update recommendation and test actual
+SkillMint boundaries. Capacity, cold starts and outage tolerance remain unproved;
+no commercial-compatible **and verified-runtime** zero-cost replacement is yet
+established. Hosting choice does not supply a production-suitable email sender.
