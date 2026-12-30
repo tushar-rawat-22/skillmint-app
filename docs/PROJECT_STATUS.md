@@ -2,15 +2,20 @@
 
 **Last updated:** December 30, 2026 (synchronized recovery engineering; historical checkpoints retained)
 
-**Synchronized recovery — unmerged engineering:** Canonical main was freshly
-verified as `10a6d53509e3fcdfba50f502eaab7ff4ab8aa47a`, the protected PR #207
-merge, with successful exact-main quality, OAuth, both CodeQL analyzers and
-GitHub-posted Vercel status. The new scoped branch adds a shared read-only
+**Synchronized recovery — merged PR #208:** Canonical main was freshly
+verified as `6349910f18460469b65a5a3fdc487152b5b3347c`, the protected squash
+merge of reviewed head `a1ddada8637f7435ce226a50f30e5c7345c636ea`.
+Exact-main [quality](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/52782221683),
+[OAuth](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/52782221549)
+and [both CodeQL analyzers](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/52782221212)
+passed. Read-only provider evidence identifies Production deployment
+`dpl_8313sRn6Zvv45eu6vu5ihfonZAwK` as `READY` from that exact SHA.
+The merged procedure adds a shared read-only
 exported snapshot to every database dump and its source inventory. It does not
 claim global/provider or external-state recovery. Provider role baselines,
 managed/application catalogs, non-snapshot sequence allocation and remaining
 DDL/role-freeze evidence have explicit fail-closed bounds in the
-[revised rollout proposal](PRODUCTION_SCHEMA_ROLLOUT.md#synchronized-recovery-engineering--pending-protected-review).
+[revised rollout proposal](PRODUCTION_SCHEMA_ROLLOUT.md#synchronized-recovery-engineering--merged-pr-208).
 
 Disposable restoration additionally suppresses extension workers before loading
 backup SQL and verifies project-scoped cleanup before final PASS. This prevents
@@ -18,9 +23,47 @@ background job replay; it does not certify arbitrary SQL or general network
 egress isolation. Those trust boundaries remain explicit in the proposal.
 
 No Production authentication, credential access or real capture occurred.
-The December 30 authorization does not transfer; fresh founder approval of the
+Recovery remains BLOCKED on independent DDL/role-freeze evidence. The December
+30 authorization does not transfer; fresh founder approval of the
 reviewed exact procedure is required. Existing historical recovery and migration
 rehearsal coverage remains; neither migration SQL nor its hashes change.
+
+**Remaining launch gates, reconciled December 30:**
+
+1. V16 recovery certification: complete independent whole-interval DDL/role
+   evidence, then a fresh recovery-only founder approval bound to the merged
+   procedure digest. No current artifact is claimed. V16 execution is a later,
+   separately authorized stage, not a consequence of merging recovery tooling.
+2. [#130](https://github.com/tushar-rawat-22/skillmint-app/issues/130): real known-account
+   recovery delivery/timing, expiry, one-time/replay, non-enumeration, abuse
+   controls and Candidate/Recruiter journey acceptance remain distinct from
+   synthetic CI. Do not send test emails or enable signup without approval.
+3. [Reliability investigation](https://github.com/tushar-rawat-22/skillmint-app/issues/130#issuecomment-8190427044):
+   preserve the observed `/upload` `networkidle` failures. A pending profile
+   prefetch is evidence, not a demonstrated root cause. Next independent local
+   work is a bounded synthetic request-lifecycle diagnostic; changing readiness
+   assertions or extending timeouts is not accepted as a fix.
+4. [#184](https://github.com/tushar-rawat-22/skillmint-app/issues/184#issuecomment-8190028655):
+   retain the reviewed zero-cost hosting shortlist and historical adapter proof.
+   Netlify compatibility/capacity and current Workers CPU/runtime compatibility
+   remain unproved. Do not duplicate the old adapter, assume a historical build
+   proves current runtime support, create hosted resources or change providers.
+5. A fresh dependency audit reports one moderate **development-only** transitive
+   `minimatch` finding; production audit remains zero. Existing Dependabot
+   [PR #209](https://github.com/tushar-rawat-22/skillmint-app/pull/209) already
+   updates it to `11.0.31`; do not duplicate that change. Its exact-head quality
+   [failure](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/52782483877/job/163374667762)
+   is the Phase 1A lockfile-hash assertion at line 1802, not a runtime failure.
+   Review the complete dependency diff and justify any frozen inventory update;
+   the current work does not update the hash or approve/merge that PR. Its
+   CodeQL result is neutral with missing configurations, not a security PASS.
+
+This reconciliation advances the evidence/decision boundary, not product scope:
+no new recovery email, hosting account, provider setting or public-signup change
+was made. The next safe engineering candidate is the local reliability diagnostic;
+commercial deployment and real recovery acceptance still need their applicable
+founder decisions. Broader launch acceptance stays open under #130; Issue #195
+remains closed on its specific completed repair acceptance.
 
 **December 29 release checkpoint:** PR #206 merged through protected `main` as
 `ff61db743534e439b3265fe249a397ff6ccb7326`. Its exact-head quality, migration
@@ -45,12 +88,13 @@ deletion function. These changes are engineering evidence; consult PR #207 for
 its exact merge/check state. They do not provide fresh Production recovery certification or authorize
 Production authentication, a linked dry run, or V16 execution.
 
-PR #207's independent-review corrections require the explicit local-reset guard
+At the historical PR #207 checkpoint, independent-review corrections required the explicit local-reset guard
 and strict arguments before V16 rehearsal mutation. New format-2 manifests must
 name synthetic or Production provenance; only explicit historical-profile
-selection permits unclassified format-1 artifacts. All source evidence is now
-inside one repeatable-read read-only transaction. The separate dump processes
-do not share a snapshot: matching counts cannot rule out concurrent changes.
+selection permitted unclassified format-1 artifacts. Source evidence was
+inside one repeatable-read read-only transaction. Its separate dump processes
+did not share a snapshot: matching counts could not rule out concurrent changes.
+PR #208 supersedes that new-capture path as described above.
 The rollout authority records that limit, the unsigned recovery-only proposal,
 150-minute planning budget, fresh private-helper specification and retention
 boundaries. No current recovery artifact or hosted-stage approval is claimed.

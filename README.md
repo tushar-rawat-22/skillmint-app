@@ -27,19 +27,19 @@ and separate founder approvals remain required. Public signup remains controlled
 paid commercial launch remains blocked on the zero-cash hosting decision in
 issue #184.
 
-PR #207 hardens local rehearsal guards, recovery provenance and read-only
-inventory collection. Separate logical dump components do not share one snapshot;
-the [rollout authority](docs/PRODUCTION_SCHEMA_ROLLOUT.md) records consistency
-limits and the unsigned fresh recovery-only proposal. No historical artifact is
-current and no V16 or hosted authentication approval is implied.
-
-The synchronized-recovery engineering branch replaces that multi-snapshot path
-for new captures with one exported read-only snapshot and explicit provider,
+PR #208 merged through protected main at
+`6349910f18460469b65a5a3fdc487152b5b3347c`. Exact-main quality, OAuth and both
+CodeQL analyzers passed; the Production deployment is `READY` at that SHA.
+New captures use one exported read-only snapshot with explicit provider,
 sequence and DDL bounds. Disposable restore workers are suppressed before backup
-SQL is loaded; this is not general network-egress isolation. It is **unmerged
-engineering**, not Production recovery
-certification. The December 30 approval does not transfer to this revised
-procedure; see the [revised recovery proposal](docs/PRODUCTION_SCHEMA_ROLLOUT.md#synchronized-recovery-engineering--pending-protected-review).
+SQL is loaded; this is not general network-egress isolation or Production
+recovery certification. Migration SQL and hashes are unchanged.
+
+Recovery certification remains **BLOCKED** on independent whole-interval
+DDL/role-freeze evidence. No historical artifact is current, and the earlier
+December 30 approval does not transfer. See the [merged procedure and unsigned
+recovery proposal](docs/PRODUCTION_SCHEMA_ROLLOUT.md#synchronized-recovery-engineering--merged-pr-208).
+No Production database access or V16 execution occurred in this release.
 
 ## Why I built it
 
