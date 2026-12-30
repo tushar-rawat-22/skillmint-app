@@ -14,6 +14,7 @@ on:
       - "scripts/production-local-migration-rehearsal-fixtures.mjs"
       - "scripts/production-migration-lock-timing-rehearsal.mjs"
       - "scripts/production-logical-recovery-drill.mjs"
+      - "scripts/recovery-snapshot.mjs"
       - "scripts/oauth-deletion-reauth-database-integration.mjs"
       - "scripts/proof-brief-database-integration.mjs"
       - "scripts/proof-brief-share-expiry-migration-integration.mjs"
@@ -85,11 +86,20 @@ jobs:
           echo "$CLI_PREFIX/node_modules/.bin" >> "$GITHUB_PATH"
           test "$("$CLI_PREFIX/node_modules/.bin/supabase" --version)" = "2.109.1"
 
+      - name: Start isolated local Supabase
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Reserve the fixed database port before random-port TCP fixtures.
+          # Never kill an unexpected listener to manufacture a passing runner.
+          if ! supabase start; then
+            ss -ltnp 'sport = :54322'
+            docker ps --format '{{.Names}} {{.Ports}}'
+            exit 1
+          fi
+
       - name: Verify recovery dump transport rejects invalid TLS
         run: node scripts/production-logical-recovery-drill.mjs --transport-test
-
-      - name: Start isolated local Supabase
-        run: supabase start
 
       - name: Reset isolated target to exact applied Production history
         run: supabase db reset --local --no-seed --version 20260912001400
@@ -127,6 +137,41 @@ jobs:
 
       - name: Verify bounded migration timing and lock recovery
         run: node scripts/production-migration-lock-timing-rehearsal.mjs
+
+      - name: Capture a synchronized synthetic post-repair recovery fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          supabase db reset --local --no-seed --version 20260912001400
+          REPAIR_WORKDIR="$RUNNER_TEMP/synchronized-repair"
+          node scripts/account-deletion-repair-rollout-rehearsal.mjs --prepare "$REPAIR_WORKDIR"
+          supabase db push --local --workdir "$REPAIR_WORKDIR" <<< y
+          node scripts/production-logical-recovery-drill.mjs --prepare-synthetic-source
+          TLS_DIR="$RUNNER_TEMP/synchronized-synthetic-tls"
+          mkdir -m 700 "$TLS_DIR"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "$TLS_DIR/server.key" -out "$TLS_DIR/server.crt" \
+            -subj /CN=localhost -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1'
+          docker cp "$TLS_DIR/server.key" supabase_db_skillmint-app:/tmp/synchronized.key
+          docker cp "$TLS_DIR/server.crt" supabase_db_skillmint-app:/tmp/synchronized.crt
+          docker exec -u root supabase_db_skillmint-app chown postgres:postgres /tmp/synchronized.key /tmp/synchronized.crt
+          docker exec -u root supabase_db_skillmint-app chmod 600 /tmp/synchronized.key
+          docker exec supabase_db_skillmint-app psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+            -c "alter system set ssl_cert_file='/tmp/synchronized.crt'" \
+            -c "alter system set ssl_key_file='/tmp/synchronized.key'" -c "alter system set ssl='on'"
+          docker restart supabase_db_skillmint-app
+          for attempt in {1..60}; do
+            if docker exec supabase_db_skillmint-app pg_isready -U postgres; then break; fi
+            sleep 1
+          done
+          SKILLMINT_SYNTHETIC_ROOT_CA="$TLS_DIR/server.crt" \
+            node scripts/production-logical-recovery-drill.mjs --synchronized-synthetic-export "$RUNNER_TEMP/synchronized-recovery"
+          supabase stop --no-backup
+
+      - name: Prove complete isolated synchronized recovery
+        env:
+          SKILLMINT_ALLOW_LOCAL_RECOVERY_RESTORE: YES_RESTORE_SKILLMINT_BACKUP_TO_ISOLATED_LOCAL_DB
+        run: node scripts/production-logical-recovery-drill.mjs --restore "$RUNNER_TEMP/synchronized-recovery"
 
       - name: Stop isolated local Supabase
         if: always()
