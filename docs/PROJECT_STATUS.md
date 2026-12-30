@@ -2,7 +2,42 @@
 
 **Last updated:** December 30, 2026 (synchronized recovery engineering; historical checkpoints retained)
 
-**Synchronized recovery — merged PR #208:** Canonical main was freshly
+**Current release checkpoint:** PR #210 merged normally through protected main
+as `0ba75d0d6d8bfcd19a68ada7d2c77305035fd933` from reviewed exact head
+`b4905348910a70f343ed88122dbeb9f5df4da152`. Pre-merge quality, OAuth, both
+CodeQL analyzers and Preview passed; no unresolved threads remained. Post-merge
+OAuth and both analyzers passed and Production deployment
+`dpl_3VyPyXk2xgMYgRaH5Kx8qQ5gnnqV` is `READY` at the exact merge SHA.
+[Main quality](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/52789738668)
+subsequently passed at that exact merge SHA.
+
+Founder-authorized **metadata-only** discovery confirmed an active audit gap:
+`pgaudit.log=none`, managed-role statement logging overrides, and unverified
+retention/filtering/ingestion and provider maintenance coverage. Explicit
+read-only transactions returned `transaction_read_only=on`; no application
+records or credentials were read. The [conditional freeze monitor](PRODUCTION_SCHEMA_ROLLOUT.md#authorized-metadata-discovery-and-conditional-freeze-monitor--december-30)
+is not executable acceptance under today's coverage. Recovery remains BLOCKED;
+the December 31 window is unsigned. No backup, linked dry run, hosted write,
+migration or logging change occurred.
+
+PR #209's existing branch now carries a separately reviewed dependency-security
+correction, preserving Dependabot attribution and using a normal forward push.
+Only three development lock nodes changed; exact frozen pins were reconciled
+after reproducing the original failure, not bypassed. Local Phase 1A, lint/build,
+audits and relevant fixtures pass; protected exact-head CI and founder merge
+approval remain separate. Main still has the advisory until that change merges.
+
+Unmerged #130 engineering adds passive, bounded request-lifecycle evidence to
+the existing reliability suite without changing its assertions or timeouts.
+Deterministic diagnostics and sequential local smoke/average passed with zero
+unexpected/server errors, explicitly labeled dirty-tree development evidence.
+The earlier interception experiment failed and was removed; one overlapping-build
+run was invalidated and is recorded in the [reliability evidence](PRELAUNCH_RELIABILITY_BASELINE.md#december-30-passive-lifecycle-diagnostics--unmerged-engineering).
+The historical `networkidle` defect is not declared fixed. Real recovery-email,
+abuse-control and human Candidate/Recruiter acceptance still require their
+existing founder-controlled provider/mailbox and cohort decisions.
+
+**Historical PR #208 release checkpoint:** Canonical main was then independently
 verified as `6349910f18460469b65a5a3fdc487152b5b3347c`, the protected squash
 merge of reviewed head `a1ddada8637f7435ce226a50f30e5c7345c636ea`.
 Exact-main [quality](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/52782221683),

@@ -116,4 +116,29 @@ For V16, the tested logical database path has an approximately 0.41-second local
 
 ## Current launch blocker
 
-The controlling public self-service gate is GitHub issue #130. It still needs a founder-controlled real recovery sender/mailbox journey and controlled human acceptance; synthetic email tests do not close it. Issue #195 separately blocks trustworthy Production account deletion until its merged repair is applied and accepted under a distinct approved procedure. Issue #184 separately blocks paid commercial launch until a zero-cash provider/plan is approved and proven compatible. Until those gates close with evidence, SkillMint may remain publicly viewable but signup must stay controlled and visitor-facing copy must explain the safe next step truthfully.
+The controlling public self-service gate is GitHub issue #130. It still needs a founder-controlled real recovery sender/mailbox journey and controlled human acceptance; synthetic email tests do not close it. Issue #195's repair was applied and accepted on December 28 and its specific issue is closed; V16 is a separate pending stage requiring fresh recovery certification and approval. Issue #184 separately blocks paid commercial launch until a zero-cash provider/plan is approved and proven compatible. Until those gates close with evidence, SkillMint may remain publicly viewable but signup must stay controlled and visitor-facing copy must explain the safe next step truthfully.
+
+### December 30 zero-cost feasibility refinement — not a deployment approval
+
+Current official [Netlify web-app guidance](https://www.netlify.com/solutions/web-applications/)
+permits commercial use within Free limits. Its [credit policy](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/credit-based-pricing-plans/)
+and [exhaustion behavior](https://docs.netlify.com/manage/billing/billing-for-credit-based-plans/billing-faq-for-credit-based-plans/)
+mean the 300-credit hard cap can pause every project on the team. Treat this as
+an availability constraint, not an unlimited production entitlement. No account,
+billing setting, adapter, deployment or DNS change was made.
+
+For the next separately reviewed local compatibility proof, preserve the current
+Next.js runtime and test SSR/session cookies, protected API routes, callback
+origins, no-store behavior and bounded PDF/DOCX extraction. Do not infer runtime
+compatibility from a static build. Cloudflare's [10 ms Free CPU limit](https://developers.cloudflare.com/workers/platform/limits/)
+and OpenNext's [experimental Node middleware support](https://opennext.js.org/cloudflare)
+keep it a secondary candidate until measured. There is no new hosted-capacity
+PASS, and the historical adapter proof must not be represented as current.
+
+For #130, the next real recovery-email acceptance requires an approved known
+disposable account and founder-controlled mailbox: sender/domain readiness,
+delivery/timing, expiry, one-time/replay behavior, generic errors and abuse
+controls. Do not send mail, change SMTP/CAPTCHA settings or enable signup from
+this checklist. Existing synthetic coverage and controlled admission remain;
+provider limits and distributed request protection must be verified on the
+selected platform rather than invented with a process-local limiter.

@@ -59,12 +59,42 @@ type ObservedContext = {
   readonly stopObserving: () => void;
 };
 
+// Passive diagnostics only: response headers are not request completion. Keep
+// URLs, queries, headers, bodies and identities out of the evidence artifact.
+class RequestLifecycle {
+  readonly pending = new Map<Request, { journey: string; started: number; route: string; prefetch: boolean; status?: number }>();
+  dropped = 0;
+
+  start(request: Request, journey: string, now = performance.now()) {
+    const url = new URL(request.url());
+    if (![APP_ORIGIN, PROVIDER_ORIGIN].includes(url.origin)) return;
+    if (this.pending.size === 128) {
+      this.pending.delete(this.pending.keys().next().value!);
+      this.dropped += 1;
+    }
+    const safePaths = ["/upload", "/profile", "/dashboard", "/setup", "/login", "/support"];
+    const route = url.origin === PROVIDER_ORIGIN ? "synthetic-provider"
+      : safePaths.includes(url.pathname) ? url.pathname
+      : url.pathname.startsWith("/_next/") ? "framework-asset" : "application-other";
+    this.pending.set(request, { journey, started: now, route,
+      prefetch: request.headers()["next-router-prefetch"] === "1" });
+  }
+
+  snapshot(now = performance.now()) {
+    return { dropped: this.dropped, pending: [...this.pending.values()].map(({ started, ...entry }) => ({
+      ...entry, ageMs: Math.max(0, Math.round(now - started)),
+    })) };
+  }
+}
+
 class Recorder {
   readonly samples: Sample[] = [];
   readonly errors: ErrorRecord[] = [];
   readonly correctness = new Map<string, boolean>();
   readonly requestStarts = new WeakMap<Request, number>();
   readonly expectedResponses = new Map<string, number[]>();
+  readonly lifecycle = new RequestLifecycle();
+  readonly navigationFailures: Array<{ journey: string; pending: ReturnType<RequestLifecycle["snapshot"]> }> = [];
   peakHarnessRssBytes = process.memoryUsage().rss;
 
   sample(sample: Sample) {
@@ -103,6 +133,24 @@ class Recorder {
     return status;
   }
 }
+
+test("@reliability-diagnostics lifecycle distinguishes headers, completion and bounded private metadata", () => {
+  const ledger = new RequestLifecycle();
+  const request = { url: () => `${APP_ORIGIN}/profile?_rsc=synthetic-private-token`,
+    headers: () => ({ "next-router-prefetch": "1", authorization: "synthetic-private-header" }) } as unknown as Request;
+  ledger.start(request, "candidate", 10);
+  ledger.pending.get(request)!.status = 200;
+  expect(ledger.snapshot(30).pending).toEqual([{ journey: "candidate", route: "/profile", prefetch: true, status: 200, ageMs: 20 }]);
+  expect(JSON.stringify(ledger.snapshot())).not.toContain("synthetic-private");
+  ledger.pending.delete(request);
+  expect(ledger.snapshot().pending).toEqual([]);
+  for (let i = 0; i < 130; i += 1) {
+    ledger.start({ url: () => `${APP_ORIGIN}/brief/private-${i}`, headers: () => ({}) } as unknown as Request, "public");
+  }
+  expect(ledger.snapshot().pending).toHaveLength(128);
+  expect(ledger.dropped).toBe(2);
+  expect(JSON.stringify(ledger.snapshot())).not.toContain("private-");
+});
 
 test(`@reliability ${STAGE} prelaunch reliability baseline`, async ({
   browser,
@@ -286,6 +334,7 @@ async function observedContext(
   let observing = true;
   page.on("request", (request) => {
     if (!observing) return;
+    recorder.lifecycle.start(request, journey);
     if (isObservedApplicationRequest(request)) {
       recorder.requestStarts.set(request, performance.now());
     }
@@ -293,6 +342,8 @@ async function observedContext(
   page.on("response", (response) => {
     if (!observing) return;
     const request = response.request();
+    const pending = recorder.lifecycle.pending.get(request);
+    if (pending) pending.status = response.status();
     const requestStarted = recorder.requestStarts.get(request);
     if (requestStarted === undefined || !isObservedApplicationRequest(request)) return;
     const status = response.status();
@@ -326,6 +377,7 @@ async function observedContext(
     }
   });
   page.on("requestfailed", (request) => {
+    recorder.lifecycle.pending.delete(request);
     if (!observing) return;
     if (!isObservedApplicationRequest(request)) return;
     recorder.error({
@@ -334,6 +386,7 @@ async function observedContext(
       detail: `${request.method()} ${normalizePath(new URL(request.url()).pathname)} failed`,
     });
   });
+  page.on("requestfinished", (request) => recorder.lifecycle.pending.delete(request));
   page.on("pageerror", (error) => {
     if (!observing) return;
     recorder.error({
@@ -399,7 +452,12 @@ async function candidateSetupAndCorrectness(
   await step(recorder, "candidate", "analyze synthetic resume", async () => {
     await page.getByRole("button", { name: "Analyze Resume" }).click();
     await expect(page).toHaveURL(/\/resume$/u);
-    await page.waitForLoadState("networkidle");
+    try {
+      await page.waitForLoadState("networkidle");
+    } catch (error) {
+      recorder.navigationFailures.push({ journey: "candidate", pending: recorder.lifecycle.snapshot() });
+      throw error;
+    }
   });
   await expect(page.getByText(/account-b@example\.test/iu)).toHaveCount(0);
   const wrongOwnerStatus = await measuredFetch(
@@ -566,7 +624,12 @@ async function navigate(
 ) {
   const response = await step(recorder, journey, label, async () => {
     const result = await page.goto(path, { waitUntil: "domcontentloaded" });
-    await page.waitForLoadState("networkidle");
+    try {
+      await page.waitForLoadState("networkidle");
+    } catch (error) {
+      recorder.navigationFailures.push({ journey, pending: recorder.lifecycle.snapshot() });
+      throw error;
+    }
     return result;
   });
   expect(response?.status(), `${label} status`).toBe(200);
@@ -692,6 +755,7 @@ function buildEvidence(input: {
   };
   return {
     schemaVersion: 1,
+    navigationFailureDiagnostics: input.recorder.navigationFailures,
     summary,
     identity: input.git,
     environment: {
