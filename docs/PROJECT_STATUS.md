@@ -48,6 +48,15 @@ rehearsal coverage remains; neither migration SQL nor its hashes change.
    Netlify compatibility/capacity and current Workers CPU/runtime compatibility
    remain unproved. Do not duplicate the old adapter, assume a historical build
    proves current runtime support, create hosted resources or change providers.
+5. A fresh dependency audit reports one moderate **development-only** transitive
+   `minimatch` finding; production audit remains zero. Existing Dependabot
+   [PR #209](https://github.com/tushar-rawat-22/skillmint-app/pull/209) already
+   updates it to `11.0.31`; do not duplicate that change. Its exact-head quality
+   [failure](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/52782483877/job/163374667762)
+   is the Phase 1A lockfile-hash assertion at line 1802, not a runtime failure.
+   Review the complete dependency diff and justify any frozen inventory update;
+   the current work does not update the hash or approve/merge that PR. Its
+   CodeQL result is neutral with missing configurations, not a security PASS.
 
 This reconciliation advances the evidence/decision boundary, not product scope:
 no new recovery email, hosting account, provider setting or public-signup change
