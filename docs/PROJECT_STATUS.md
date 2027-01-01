@@ -1,6 +1,31 @@
 # SkillMint Project Status
 
-**Last updated:** December 30, 2026 (synchronized recovery engineering; historical checkpoints retained)
+**Last updated:** January 1, 2027 (local launch evidence; historical checkpoints retained)
+
+**January 1 release checkpoint:** PR #211 merged through protected squash as
+`70c8158eca9bccc36ab53f266b6c84670200ff2a` after fresh exact-head checks and
+independent review. Post-merge OAuth, both CodeQL analyzers and exact-SHA
+Production deployment `dpl_5GQubGpvJMZSfPJzzPTYb5sbcbqW` passed/are READY.
+Main quality failed at the development js-yaml audit, before browser tests;
+the narrow correction is under [PR #212](https://github.com/tushar-rawat-22/skillmint-app/pull/212),
+not shipped. Main and launch are not declared green.
+
+At clean correction commit `ccae9fa9cd8698f09c0e09f5a8d863926c72f266`, local
+synthetic reliability smoke (52 samples/28 requests) and average (164/92) passed
+with zero unexpected/server errors and unchanged assertions/timeouts. The
+historical networkidle cause did not reproduce and remains unresolved. Chromium
+recovery plus Candidate/Recruiter responsive acceptance passed 21 tests; this
+is not real inbox delivery, human acceptance or hosted capacity evidence.
+
+The [January 1 local adapter proof](DEPLOYMENT.md#january-1-local-netlify-proof--partial-not-hosted-acceptance)
+packages the actual 44-route application and probes the generated server
+handler, but leaves edge proxy/cookies, cache platform, callbacks and quotas open.
+The [separately reviewed recovery alternative](PRODUCTION_SCHEMA_ROLLOUT.md#january-1-recovery-alternative--design-only)
+does not waive the managed-role audit gap or current V16 recovery gate. Supabase
+ticket SU-621959 has only an automated acknowledgement per founder evidence.
+The unsigned December 31 proposal has expired; no credentials or artifact from
+it may be reused. No Production access, provider setting, signup, paid account
+or hosting deployment was performed in this work.
 
 **PR #210 release checkpoint:** PR #210 merged normally through protected main
 as `0ba75d0d6d8bfcd19a68ada7d2c77305035fd933` from reviewed exact head

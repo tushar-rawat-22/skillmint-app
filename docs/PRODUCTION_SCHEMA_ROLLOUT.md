@@ -948,6 +948,46 @@ until the earliest authorized deadline, then verify exact-artifact disposition.
 No linked dry run, hosted write, migration, real deletion, provider change,
 signup activation, spending or expired credential/artifact reuse is included.
 
+### January 1 recovery alternative — design only
+
+Independent review confirms that application/API writer restrictions, a Git
+freeze and matching before/after hashes cannot exclude transient managed-role
+DDL/ROLE changes. Do not repeat the completed metadata investigation or certify
+the current full recovery gate from partial evidence. SU-621959 has no substantive
+provider response per founder evidence. All December proposals are expired.
+
+The full-scope path remains provider-backed actor/job/maintenance coverage or a
+provider-supported coherent physical recovery path, neither established as
+available at zero cost. No logging change, upgrade or provider operation is
+authorized by this design.
+
+A separately reviewed zero-cost local engineering alternative is a **new bounded
+application-recovery profile**, never a silent relaxation of the default. First
+define a closed dependency inventory of app tables, types, functions, ownership,
+effective ACLs/RLS and the exact 17-version history. Acquire table locks before
+exporting the shared read-only snapshot; reject hidden/unsupported dependencies,
+foreign/unlogged objects and unsupported sequence behavior. Restore reviewed
+definitions into a disposable local scope and reconcile actual row-content
+digests, counts and security contracts. A minimal identity-reference projection
+for synthetic local Auth stubs needs privacy/dependency review; never capture
+credentials or permit stubs to escape into Production.
+
+This profile would explicitly exclude provider/global-role historical state,
+Auth service restoration, jobs, external Storage bytes and provider configuration.
+Its guarantee is application-data recovery under reviewed definitions, not a
+database-wide freeze, full-service recovery or automatic V16 eligibility.
+Adversarial local proof must cover transient grant/function changes followed by
+reversion, table rewrite/discovery races, hidden dependencies, same-count updates,
+snapshot loss/timeouts, TLS failure, sequence advancement and Auth-stub escape.
+Unobservable provider changes stay limitations, never PASS evidence.
+
+**Decision required:** separately approve this precise reduced guarantee and
+local prototype before implementation. After protected review and local proof,
+fresh capture authorization must name the new profile and limitations. Changing
+the existing V16 recovery policy requires separate explicit approval; until then
+V16 recovery certification remains BLOCKED. No UI-only scope restriction can
+close the direct anonymous/authenticated sharing RPC boundary.
+
 ### Historical proposed V16 recovery-only authorization — unsigned
 
 This is a proposal for a **new** founder decision, not executable authority.
