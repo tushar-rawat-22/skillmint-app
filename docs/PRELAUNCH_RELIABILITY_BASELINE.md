@@ -48,6 +48,36 @@ Peak harness RSS was 296,796,160 bytes in smoke and 313,704,448 bytes in average
 
 ## Non-claims
 
+### December 30 passive lifecycle diagnostics — unmerged engineering
+
+Repeated `/upload` `networkidle` failures under #130 remain unresolved. The
+baseline now passively tracks bounded pending requests, distinguishing HTTP
+response headers from `requestfinished`/`requestfailed`. Failure evidence keeps
+only coarse route classes, journey, age, status and a prefetch boolean; it drops
+URLs, query strings, body/header values and identities. At most 128 live entries
+are retained, with an explicit dropped-entry counter. It does not change the
+network-idle assertion, any timeout, expected errors or product behavior.
+
+A new deterministic lifecycle test verifies a 200 response can remain pending,
+completion removal, the cap and private-token exclusion. A separate controlled
+request-holding experiment was rejected: its first attempt asserted an email
+label absent from the upload page and hit route-cleanup errors; a subsequent
+attempt was interrupted on stalled cleanup. That experimental test was removed,
+not committed or described as a reproduction of the historical root cause.
+
+One development smoke attempt overlapped an ordinary build in the same workdir
+and failed with missing Next manifests/static files. That run is invalid
+environment evidence, not an application defect or a passing acceptance result.
+Rebuild and browser stages must run sequentially. Dirty-tree diagnostic runs
+are explicitly non-certifying; exact-head protected CI remains authoritative.
+
+After a sequential synthetic rebuild, the deterministic diagnostic and original
+smoke/average stages passed: smoke 52 samples/28 requests, average 164 samples/92
+requests, zero unexpected or server errors. Both runs explicitly recorded
+`dirty=true` against base `0ba75d0d6d8bfcd19a68ada7d2c77305035fd933` and therefore
+are development validation, not release certification. They do not erase the
+historical CI failures or prove that prefetch caused them.
+
 - No Production, real user data, real email/recovery provider, Greenhouse endpoint, analytics collector, paid service, migration, provider configuration, or public-signup switch is contacted or changed.
 - Virtual users are browser contexts, not human beta users.
 - Local p50/p95/p99 do not predict Vercel/Supabase latency or capacity.

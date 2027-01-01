@@ -2,7 +2,62 @@
 
 **Last updated:** December 30, 2026 (synchronized recovery engineering; historical checkpoints retained)
 
-**Synchronized recovery — merged PR #208:** Canonical main was freshly
+**PR #210 release checkpoint:** PR #210 merged normally through protected main
+as `0ba75d0d6d8bfcd19a68ada7d2c77305035fd933` from reviewed exact head
+`b4905348910a70f343ed88122dbeb9f5df4da152`. Pre-merge quality, OAuth, both
+CodeQL analyzers and Preview passed; no unresolved threads remained. Post-merge
+OAuth and both analyzers passed and Production deployment
+`dpl_3VyPyXk2xgMYgRaH5Kx8qQ5gnnqV` is `READY` at the exact merge SHA.
+[Main quality](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/52789738668)
+subsequently passed at that exact merge SHA.
+
+Founder-authorized **metadata-only** discovery confirmed an active audit gap:
+`pgaudit.log=none`, managed-role statement logging overrides, and unverified
+retention/filtering/ingestion and provider maintenance coverage. Explicit
+read-only transactions returned `transaction_read_only=on`; no application
+records or credentials were read. The [conditional freeze monitor](PRODUCTION_SCHEMA_ROLLOUT.md#authorized-metadata-discovery-and-conditional-freeze-monitor--december-30)
+is not executable acceptance under today's coverage. Recovery remains BLOCKED;
+the December 31 window is unsigned. No backup, linked dry run, hosted write,
+migration or logging change occurred.
+
+PR #209 merged through protected main as
+`d1bb132016917f5ee842b06585c2ce1150a16ab6` after fresh independent review,
+exact-head quality/OAuth/both CodeQL/Preview, audits and frozen inventory checks.
+Its dependency-security correction preserved Dependabot attribution and normal
+forward history.
+Only three development lock nodes changed; exact frozen pins were reconciled
+after reproducing the original failure, not bypassed. Local Phase 1A, lint/build,
+audits and relevant fixtures pass. Post-merge CI/deployment evidence remains a
+separate check; no Production database access or schema change accompanies it.
+
+The PR #211 reconciliation retains all existing work and merges the resulting
+main normally, without force-push. Its new local-only recovery regression proves
+the consumed challenge cannot be reused even when the widget's `reset()` throws,
+including native form resubmission and a fresh-token retry at 320 px. All 14
+Turnstile browser tests, lint and build passed. The first new-test attempt had
+an ambiguous alert locator; it was corrected to the form's alert, not weakened.
+The development server also emitted two destination-stream errors during the
+suite; passing assertions do not certify an error-free launch or settle their
+cause. This remains an explicit #130 reliability observation.
+
+V16 is required for the current two-sided sharing expiry contract, not for every
+possible public-discovery scope. A [restricted-scope assessment](DEPLOYMENT.md#v16-necessity-depends-on-scope--engineering-assessment-not-release-approval)
+distinguishes those cases without disabling a feature, bypassing direct RPC
+boundaries or waiving #130. The [application-specific hosting matrix](DEPLOYMENT.md#application-specific-hosting-fit--december-30)
+identifies Netlify Free as the closest commercial-terms/Node fit, but no provider
+has received a verified SkillMint runtime/capacity acceptance result here.
+
+Unmerged #130 engineering adds passive, bounded request-lifecycle evidence to
+the existing reliability suite without changing its assertions or timeouts.
+Deterministic diagnostics and sequential local smoke/average passed with zero
+unexpected/server errors, explicitly labeled dirty-tree development evidence.
+The earlier interception experiment failed and was removed; one overlapping-build
+run was invalidated and is recorded in the [reliability evidence](PRELAUNCH_RELIABILITY_BASELINE.md#december-30-passive-lifecycle-diagnostics--unmerged-engineering).
+The historical `networkidle` defect is not declared fixed. Real recovery-email,
+abuse-control and human Candidate/Recruiter acceptance still require their
+existing founder-controlled provider/mailbox and cohort decisions.
+
+**Historical PR #208 release checkpoint:** Canonical main was then independently
 verified as `6349910f18460469b65a5a3fdc487152b5b3347c`, the protected squash
 merge of reviewed head `a1ddada8637f7435ce226a50f30e5c7345c636ea`.
 Exact-main [quality](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/52782221683),
@@ -48,15 +103,12 @@ rehearsal coverage remains; neither migration SQL nor its hashes change.
    Netlify compatibility/capacity and current Workers CPU/runtime compatibility
    remain unproved. Do not duplicate the old adapter, assume a historical build
    proves current runtime support, create hosted resources or change providers.
-5. A fresh dependency audit reports one moderate **development-only** transitive
-   `minimatch` finding; production audit remains zero. Existing Dependabot
-   [PR #209](https://github.com/tushar-rawat-22/skillmint-app/pull/209) already
-   updates it to `11.0.31`; do not duplicate that change. Its exact-head quality
-   [failure](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/52782483877/job/163374667762)
-   is the Phase 1A lockfile-hash assertion at line 1802, not a runtime failure.
-   Review the complete dependency diff and justify any frozen inventory update;
-   the current work does not update the hash or approve/merge that PR. Its
-   CodeQL result is neutral with missing configurations, not a security PASS.
+5. The development-only `minimatch` advisory was corrected by merged
+   [PR #209](https://github.com/tushar-rawat-22/skillmint-app/pull/209).
+   Its original Phase 1A lockfile-hash failure was reproduced and corrected only
+   after dependency/script review. Fresh production/all audits report zero;
+   exact-head quality and both CodeQL analyzers passed. Historical failed/neutral
+   runs remain evidence, not the current verdict.
 
 This reconciliation advances the evidence/decision boundary, not product scope:
 no new recovery email, hosting account, provider setting or public-signup change

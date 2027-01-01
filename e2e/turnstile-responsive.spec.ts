@@ -600,6 +600,42 @@ test(
   },
 );
 
+test(
+  "@turnstile recovery consumes its token even when widget reset throws",
+  async ({ page, provider }) => {
+    await page.route(TURNSTILE_SCRIPT, async (route) => {
+      await route.fulfill({
+        contentType: "text/javascript",
+        body: "window.turnstile = { reset: () => { throw new Error('synthetic-reset-failure'); } };",
+      });
+    });
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto("/forgot-password");
+    await page.getByLabel("Email").fill(ACCOUNT_A.email);
+    const submit = page.getByRole("button", { name: "Send reset link" });
+    await page.evaluate(() => window.skillmintTurnstileSuccess("first-opaque-token"));
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(page.getByRole("status")).toContainText("If an account exists");
+    await expect(submit).toBeDisabled();
+    expect(provider.count("auth:password-reset")).toBe(1);
+    // Native form submission must still fail closed after the consumed token.
+    await page.locator("form").evaluate((form) => (form as HTMLFormElement).requestSubmit());
+    await expect(page.locator("form").getByRole("alert")).toContainText("Please complete the security check");
+    expect(provider.count("auth:password-reset")).toBe(1);
+    await expect(page.getByText("synthetic-reset-failure")).toHaveCount(0);
+    await page.evaluate(() => window.skillmintTurnstileSuccess("second-opaque-token"));
+    await expect(submit).toBeEnabled();
+    await submit.click();
+    await expect(page.getByRole("status")).toContainText("If an account exists");
+    await expect(submit).toBeDisabled();
+    expect(provider.count("auth:password-reset")).toBe(2);
+    expect(provider.latestPasswordResetBody()).toMatchObject({
+      gotrue_meta_security: { captcha_token: "second-opaque-token" },
+    });
+  },
+);
+
 declare global {
   interface Window {
     __syntheticTurnstileResets?: number;

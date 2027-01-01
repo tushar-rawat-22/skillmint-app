@@ -10,7 +10,7 @@ Include the affected route or component, the conditions needed to reproduce the 
 
 SkillMint is publicly discoverable with controlled account admission. Only the current `main` branch is supported; historical branches and preview artifacts are not maintained releases.
 
-## December 30 dependency correction — PR #209, pending review
+## December 30 dependency correction — PR #209, merged
 
 The development-only transitive `minimatch` advisory
 [GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr)
@@ -35,8 +35,10 @@ lock pin is updated only to these reviewed bytes; exact dependency versions,
 development-only flags and absence of install-hook markers are additionally
 asserted. Historical baseline, semver, product and migration pins remain intact.
 Local Phase 1A, lint, build and production/development audits pass, with zero
-audit findings and one pre-existing dashboard lint warning. Protected exact-head
-CI and independent review remain separate delivery gates; no merge is authorized.
+audit findings and one pre-existing dashboard lint warning. Independent review
+and exact-head protected CI passed. Founder-authorized protected squash merge
+produced `d1bb132016917f5ee842b06585c2ce1150a16ab6`; post-merge evidence is
+tracked separately from those pre-merge checks.
 
 ## Current boundaries
 
@@ -45,6 +47,6 @@ CI and independent review remain separate delivery gates; no merge is authorized
 - Real resume extraction requires a server-verified user and independently verified bearer identity, enforces same-origin and bounded-request checks, and returns finite public errors.
 - Administrative Supabase credentials are server-only and must never enter browser bundles, logs, screenshots, fixtures, or client-prefixed environment variables.
 - Resume parsing handles untrusted input within fixed file, archive, and extracted-text limits. It does not make candidate evidence externally verified.
-- The current encrypted logical database backup has passed an isolated PostgreSQL 17 restore, but it does not cover Storage object bytes, credentials, hosted Auth/provider configuration, Edge Functions/secrets, Vercel, DNS, or firewall state. Do not represent it as provider-managed PITR or full-service recovery.
+- Historical encrypted logical recovery artifacts passed bounded isolated restoration and were disposed under their retention procedures. No current certified artifact is claimed. Recovery does not cover Storage object bytes, credentials, hosted Auth/provider configuration, Edge Functions/secrets, Vercel, DNS, or firewall state. Do not represent it as provider-managed PITR or full-service recovery. Fresh synchronized certification remains blocked on independently evidenced DDL/role coverage; see the [rollout authority](docs/PRODUCTION_SCHEMA_ROLLOUT.md).
 
 The authenticated extraction endpoint does not include a process-local rate limiter. That would not provide reliable protection across serverless instances. During controlled account admission, cohort access and hosting/provider request controls remain the operational abuse boundary; a distributed rate limit should be introduced only with an explicitly selected production platform and shared backing service.

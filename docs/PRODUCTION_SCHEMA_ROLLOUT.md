@@ -849,7 +849,63 @@ string, matching row counts or point-in-time activity list is insufficient.
 If coverage is absent or incomplete, stop; do not enable logging, change settings,
 purchase a plan or manufacture retrospective evidence under this authority.
 
-### Fresh recovery-only authorization proposal — unsigned and blocked
+### Authorized metadata discovery and conditional freeze monitor — December 30
+
+Founder-authorized provider access independently identified `skillmint-beta`
+as `ACTIVE_HEALTHY` in `ap-northeast-1`. Metadata queries used explicit
+`REPEATABLE READ READ ONLY` transactions ending in `ROLLBACK`; the effective
+transaction flag was `on`. No application records, password/secret settings,
+statement text or raw log events were read. No new credential was created.
+This discovery is not capture authorization and does not refresh migration or
+deletion acceptance evidence from December 28.
+
+| Verified metadata | Observation and limit |
+| --- | --- |
+| Audit defaults | `pgaudit` library preloaded, `pgaudit.log=none`; extension not installed in this database. Preloading is not active audit coverage. |
+| Statement logging | Connection reports `log_statement=ddl`; managed admin, Auth-admin and Storage-admin roles have explicit `none` overrides. No audit override was found that closes these gaps. |
+| Connection visibility | Connection/disconnection logging is off. A role catalog cannot identify every human/API-token holder or active session override. |
+| Privileged actors | Provider superuser, `postgres`, dashboard authority, managed Auth/Storage role creators, replication/ETL and CLI delegation are present. Role attributes/memberships were inspected, not passwords or actor identities. |
+| Background activity | `pg_cron` launcher and `pg_net` worker visible; `cron.job` catalog absent. This does not prove provider jobs or maintenance are absent. |
+| Log availability probe | Aggregate sources only, December 30 `15:00–16:00 UTC`: no Postgres source returned. This is not proof of no database activity or a latency/retention measurement. |
+| Retention / ingestion / filtering | Project-specific retention, Log Volume Control, complete delivery and maximum delay remain unverified through available metadata tools. |
+| Maintenance / controls | Public status reports operational; no project-specific future freeze assurance obtained. Repository protections constrain reviewed Git changes, not all provider/SQL actors. |
+
+**Definitive decision: recovery certification remains BLOCKED.** Missing DDL/ROLE
+coverage is now demonstrated, rather than merely an uninspected setting. No
+logging activation, role change, restart, connection termination or provider
+setting change was made. No retrospective audit trail can be manufactured.
+
+The following monitor is **conditional**, not approved for execution or sufficient
+under today's coverage. Before a future window, obtain a complete actor/control
+inventory and provider-backed evidence covering managed jobs/maintenance; verify
+existing DDL/ROLE coverage for every actor, retention beyond the entire window,
+all ingestion/filter paths and a defensible maximum ingestion delay. Approve
+sanitized class/actor/time aggregates only, with raw sensitive logs retained
+privately by the authorized owner. If any required source or delay bound is
+unknown, stop before authentication/capture.
+
+At window start, record exact commit/digest/target and configuration evidence in
+a read-only transaction; establish a founder-controlled repository/Dashboard/
+direct-client change freeze and its accountable owners. Start monitoring before
+the relation probe. Review class-level DDL/ROLE aggregates and pipeline health
+through the final observer **plus the verified ingestion-delay bound**. Any DDL,
+role/membership/privilege change, configuration drift, missing interval/source,
+maintenance overlap or delivery gap invalidates certification. Before/after
+catalog/role checks remain additional tripwires, never substitutes for coverage.
+Reserve cleanup time and do not extend authorization to wait out ingestion.
+
+The smallest zero-cost next step is a private founder/provider evidence request:
+obtain written scope of existing privileged audit coverage and managed-job/
+maintenance controls for the proposed window, plus Dashboard metadata for
+retention and filtering. No hosted implementation is authorized by that request.
+If that cannot close the gaps, there is **no demonstrated no-change zero-cost
+certification path**. A narrowly scoped future logging/control design would need
+separate approval, provider support, privacy review and evidence of zero cost;
+do not silently enable broad statement logging or downgrade certification.
+
+<a id="fresh-recovery-only-authorization-proposal--unsigned-and-blocked"></a>
+
+### Proposed window fields — unsigned and blocked
 
 This is not permission to authenticate. It requires accepted freeze evidence
 above and a new explicit founder decision. The earlier December 30 authorization
@@ -857,7 +913,7 @@ does not transfer. No current artifact, credential or retention clock is claimed
 
 | Bound | Proposed value |
 | --- | --- |
-| Reviewed procedure commit | `6349910f18460469b65a5a3fdc487152b5b3347c` |
+| Reviewed procedure commit | `0ba75d0d6d8bfcd19a68ada7d2c77305035fd933` (PR #210; procedure bytes unchanged from PR #208) |
 | Harness SHA-256 | `f52076345af90a1e48f877683583e0e49afb3baed9e31954675c426a23e4f7fd` |
 | Snapshot module SHA-256 | `267902a2e05da5e7c352bc523f991f617ef94b78dd17600f4ecf1c8c0d4cdd7c` |
 | Procedure digest | `ad895a0df208577b325bfa9cff07e285a00071ad51b2de1afb22ae480e23cfdf` |
