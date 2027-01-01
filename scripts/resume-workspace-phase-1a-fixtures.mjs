@@ -60,9 +60,9 @@ const ACL_NORMALIZATION_SHA256 =
 const BASELINE_PACKAGE_LOCK_SHA256 =
   "e7223d454d346a5f5407a0989731ec7d76964be77c5f16f3bf654f0903441ae5";
 const SECURITY_PACKAGE_LOCK_SHA256 =
-  // PR #209: reviewed minimatch 11.0.31 and its two required development-only
-  // dependencies; preserve the whole-file pin and every historical baseline.
-  "00bf086ebcde1586e3805b83564eb7dfcb429e19c0180ccc488aa1d715722950";
+  // PR #209 minimatch correction plus the Jan 1 reviewed js-yaml 4.3.3
+  // development-only security patch; preserve every historical baseline.
+  "9943cd09f662303f5d40614db43ec4b44b58bf68ab3e7521120aa6cecf82e3ba";
 
 const FROZEN_MIGRATIONS = [
   {
@@ -1653,7 +1653,7 @@ test("package metadata permits only authorized fixture scripts and audited lock 
   assert.equal(currentPackage.dependencies.mammoth, "^1.12.3");
   assert.equal(currentPackage.devDependencies["eslint-config-next"], "16.4.1");
   assert.equal(currentPackage.overrides["source-map-js"], "1.2.2");
-  assert.equal(currentPackage.overrides["js-yaml"], "4.3.2");
+  assert.equal(currentPackage.overrides["js-yaml"], "4.3.3");
   assert.equal(currentPackage.overrides.next.sharp, "0.35.5");
   const normalizedCurrentWithoutScripts = structuredClone(currentWithoutScripts);
   normalizedCurrentWithoutScripts.dependencies.next =
@@ -1816,7 +1816,9 @@ test("package metadata permits only authorized fixture scripts and audited lock 
     "0.8.15",
   );
   assert.equal(currentLock.packages["node_modules/nanoid"].version, "3.3.18");
-  assert.equal(currentLock.packages["node_modules/js-yaml"].version, "4.3.2");
+  assert.equal(currentLock.packages["node_modules/js-yaml"].version, "4.3.3");
+  assert.equal(currentLock.packages["node_modules/js-yaml"].dev, true);
+  assert.equal(currentLock.packages["node_modules/js-yaml"].hasInstallScript, undefined);
   assert.equal(currentLock.packages["node_modules/sharp"].version, "0.35.5");
   assert.equal(
     currentLock.packages["node_modules/source-map-js"].version,

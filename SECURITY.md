@@ -42,6 +42,26 @@ tracked separately from those pre-merge checks.
 
 ## Current boundaries
 
+### January 1 dependency audit correction — unmerged
+
+PR #211 merged as `70c8158eca9bccc36ab53f266b6c84670200ff2a` after its
+reviewed head passed protected checks. Main's subsequent quality run
+[53166170890](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/53166170890)
+failed at the development dependency audit, before browser tests:
+[GHSA-2xrw-5p2q-h55j](https://github.com/advisories/GHSA-2xrw-5p2q-h55j)
+affects js-yaml through 4.3.2. This is not evidence of a networkidle failure.
+
+The scoped correction pins the existing override to patched 4.3.3. Only that
+development lock node's version, resolved URL and registry integrity change;
+argparse and every other lock node remain unchanged. Published package metadata
+has no preinstall/install/postinstall hooks. Local installation explicitly used
+`--ignore-scripts`. The frozen whole-file pin moves only to these reviewed bytes;
+historical baseline, migration hashes and all product assertions remain intact.
+Production-only and full dependency audits now report zero vulnerabilities;
+Phase 1A passes all 22 checks, lint passes with the existing dashboard warning,
+and the ordinary build passes. This correction is not shipped until protected
+review and merge; it does not declare main quality or launch readiness green.
+
 - Public signup, analytics collection, and payments remain disabled. Candidate-authorized link-only Proof Brief sharing exists; V16's 14-day database expiry enforcement remains pending and unauthorized in Production.
 - The synthetic demo must not contact Supabase, write browser storage, emit analytics, accept uploads, or process real candidate data.
 - Real resume extraction requires a server-verified user and independently verified bearer identity, enforces same-origin and bounded-request checks, and returns finite public errors.
