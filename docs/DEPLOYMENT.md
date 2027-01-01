@@ -166,6 +166,142 @@ this checklist. Existing synthetic coverage and controlled admission remain;
 provider limits and distributed request protection must be verified on the
 selected platform rather than invented with a process-local limiter.
 
+### January 1 local Netlify proof — partial, not hosted acceptance
+
+The actual application at `70c8158eca9bccc36ab53f266b6c84670200ff2a`
+was exported into a disposable local directory, with no environment files,
+account linking, provider token or deployment. The registry-pinned official
+`@netlify/plugin-nextjs@5.16.14` tarball was inspected and extracted outside the
+app source; no install hooks ran. Registry integrity:
+`sha512-3qyda17OrZWr3txeKw4cS8Ph9CAoW02bjqfgXiTMW/oL8hWwdYIu7zhL3Dj/tpd68HO61R1iR2qDTu97cAbCeA==`.
+The synthetic-only, allowlisted process environment used loopback Supabase
+parameters. `NEXT_PRIVATE_STANDALONE=true next build` passed all 44 routes;
+the adapter's actual `onBuild` hook with `IS_LOCAL=true` generated server,
+edge, static, redirect and cache artifacts successfully. Its `onSuccess`
+prewarming hook was deliberately not invoked.
+
+The generated server handler was invoked with synthetic Netlify request
+context and non-loopback fetch rejection. With an explicitly labeled cache-miss
+stub (not a platform emulator), it proved unauthenticated `/upload` -> 307
+`/login` with private/no-store caching, disabled `/auth/callback` -> 404,
+and same-origin extraction without bearer -> 401 with no-store. Supplying the
+realistic Host header is essential: without it the synthetic invocation correctly
+failed origin validation with 403. No origin assertion was relaxed. Initial
+test setup also failed because Turbopack forbids external dependency symlinks
+and the extracted adapter's TypeScript was inside the app; copying dependencies
+locally and moving tooling outside source fixed the setup, not the product.
+
+This is a useful packaging and negative-boundary proof, not end-to-end hosting
+acceptance. Direct invocation initially failed without Netlify Blobs context;
+the cache stub does not prove real caching/ISR. Edge/Node proxy execution,
+authenticated cookie refresh/isolation, enabled recovery/OAuth callbacks,
+Turnstile, successful bounded PDF/DOCX parsing through the deployed adapter,
+CDN header precedence, credit usage and rollback remain unverified. The next
+local step is the official offline emulator with outbound denial and synthetic
+providers, followed by separate approval before any account/deployment/origin
+change. Keep the current provider untouched. Rollback must preserve independent
+database schema state; reverting an application deployment is not SQL rollback.
+
+### Reproducible offline handler proof and proxy blocker
+
+The retained [packaging helper](../e2e/support/netlify-offline-package.mjs) and
+[runtime proof](../e2e/support/netlify-offline-proof.mjs) replace temporary-only
+evidence. They refuse a Git worktree or environment-bearing app directory,
+require pinned adapter metadata and synthetic process configuration, and never
+invoke the provider CLI, account linking, deployment or prewarming. Runtime
+fetches and TCP sockets are restricted to the exact loopback fixture endpoint;
+negative fetch/socket probes are rejected before connection. Cache access is an
+explicit local 404 stub, not an emulator. All PDF/DOCX content is generated
+synthetically in memory. Output contains only coarse case verdicts, not cookies,
+tokens, resume text or provider responses. The only fixture state reset is the
+dedicated loopback synthetic server.
+
+Seven cases passed against the original isolated build: four concurrent A/B
+authenticated SSR requests with no opposite-owner serialization, no session after
+cookie absence, PDF/DOCX extraction, cross-origin denial, >4 MiB rejection and
+missing-bearer denial. The initial cookie-absence probe incorrectly treated a
+relative login Location as absolute; resolving it against the known loopback
+origin and asserting that origin fixed the test, not the application.
+
+The eighth case intentionally fails with `PROXY_NOT_PACKAGED` and process exit 1.
+Both ordinary and adapter builds have empty proxy manifests. Installed Next
+16.4.5 discovery code searches the parent of `src/app` (`src`), not the repository
+root containing the current `proxy.ts`. A **disposable-only counterfactual**
+placing identical logic at `src/proxy.ts` makes the build print Proxy, adds
+`/_middleware` with the existing matcher, and causes adapter 5.16.14 to package
+`___netlify-edge-handler-node-middleware`. No source move is committed here.
+This is a reproducible integration defect, not proof of an authorization bypass:
+SSR and extraction independently verify users. Normal cookie refresh cannot be
+certified while its expected proxy is absent. The next bounded change requires
+review of proxy placement plus actual refresh/matcher/owner-isolation regression
+coverage; do not waive frozen contracts or claim packaging executes middleware.
+
+Reproduction uses a fresh disposable export of the reviewed branch, never the
+founder checkout. Prepare the previously reviewed 5.16.14 tarball separately;
+verify its registry SHA-512 above before extraction outside the app. No installer
+or Netlify CLI is needed. From the isolated repository:
+
+```sh
+proof_app=$(mktemp -d /private/tmp/skillmint-netlify-offline.XXXXXX)
+git archive HEAD | tar -x -C "$proof_app"
+cp -R node_modules "$proof_app/node_modules"
+```
+
+In that disposable directory, run:
+
+```sh
+env -i PATH=/opt/homebrew/bin:/usr/bin:/bin NEXT_PRIVATE_STANDALONE=true npm run build:reliability
+```
+
+This script sets only the reviewed synthetic configuration and disables
+telemetry. Do not load any environment file. Back in the isolated repository,
+set `proof_adapter` to the verified extracted adapter directory and run:
+
+```sh
+env -i PATH=/opt/homebrew/bin:/usr/bin:/bin node e2e/support/netlify-offline-package.mjs \
+  --app-dir "$proof_app" --adapter-dir "$proof_adapter"
+```
+
+Then start `node e2e/support/synthetic-auth-server.mjs` in a separate local
+Terminal, and invoke the runtime proof from the repository with:
+
+```sh
+env -i PATH=/opt/homebrew/bin:/usr/bin:/bin NETLIFY_DEV=true \
+  NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321 \
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=synthetic-reliability-publishable-key \
+  NEXT_PUBLIC_APP_URL=http://127.0.0.1:3100 SUPABASE_SECRET_KEY=synthetic-local-key \
+  node e2e/support/netlify-offline-proof.mjs --app-dir "$proof_app"
+```
+
+Expected current result is seven PASS and one proxy FAIL, **not acceptance**.
+Stop the synthetic server after use. Do not run the counterfactual source move
+against a real worktree or treat its packaging result as a deployed fix. No
+official Deno/Netlify edge emulator is present in the current local environment;
+edge execution, expired-cookie refresh, CDN/cache behavior and hosted quotas
+remain unverified. No SMTP research, ticket polling or dependency monitoring is
+duplicated here; those remain in Atlas's existing scope.
+
+### January 1 recovery delivery decision
+
+Official [Brevo transactional SMTP guidance](https://www.brevo.com/products/transactional-email/)
+offers 300 emails/day on Free without a credit card, making it a viable candidate
+for separately approved sender setup—not demonstrated delivery. [Resend Free](https://resend.com/docs/knowledge-base/account-quotas-and-limits)
+offers 100/day and 3,000/month; sender-domain verification remains necessary.
+No live sending-domain state was rechecked and no email was sent. Founder must
+identify an already-owned controllable domain/sender and approve provider/DNS
+configuration separately; do not buy a domain, enable paid overages or count a
+test sender limited to the account owner as production delivery.
+
+The next acceptance is one approved disposable identity/mailbox: actual receipt
+and timing, trusted callback origin, expiry, one-time use/replay denial,
+non-enumeration and provider-enforced CAPTCHA/rate limits. Client token lifecycle
+and the 21 passing synthetic recovery/persona tests do not establish provider-side
+enforcement. Direct Auth API requests bypass UI cooldowns; a per-process counter
+would not fix distributed abuse. Maintain controlled admission and no public
+signup until the provider boundary and the chosen host's shared abuse controls
+have evidence. SMTP quota exhaustion is an availability risk, not permission to
+buy capacity.
+
 ### Application-specific hosting fit — December 30
 
 The current application uses Next.js App Router `16.4.5`, server components,
@@ -185,8 +321,9 @@ this authenticated application unchanged.
 
 Official [Next.js mapping and limitations](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/)
 support Netlify as the first candidate for an isolated compatibility proof, not
-as an approved host. No adapter was installed, account created, environment
-copied, domain changed or hosted test run. The proof must pin its reviewed
+as an approved host. At that December 30 checkpoint no adapter was installed,
+account created, environment copied, domain changed or hosted test run. The January
+1 local proof above supersedes only the adapter-packaging portion. The proof must pin its reviewed
 adapter despite the provider's auto-update recommendation and test actual
 SkillMint boundaries. Capacity, cold starts and outage tolerance remain unproved;
 no commercial-compatible **and verified-runtime** zero-cost replacement is yet

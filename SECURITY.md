@@ -42,7 +42,7 @@ tracked separately from those pre-merge checks.
 
 ## Current boundaries
 
-### January 1 dependency audit correction — unmerged
+### January 1 dependency audit correction — merged PR #212
 
 PR #211 merged as `70c8158eca9bccc36ab53f266b6c84670200ff2a` after its
 reviewed head passed protected checks. Main's subsequent quality run
@@ -59,8 +59,12 @@ has no preinstall/install/postinstall hooks. Local installation explicitly used
 historical baseline, migration hashes and all product assertions remain intact.
 Production-only and full dependency audits now report zero vulnerabilities;
 Phase 1A passes all 22 checks, lint passes with the existing dashboard warning,
-and the ordinary build passes. This correction is not shipped until protected
-review and merge; it does not declare main quality or launch readiness green.
+and the ordinary build passes. Independent review and exact-head quality,
+OAuth, both CodeQL analyzers and Preview passed before the founder-authorized
+protected squash merge `2de8f29a8332ec7d09d827a78fc58c395e464fdd`.
+Post-merge quality run 53169370895, OAuth, both CodeQL analyzers and exact-SHA
+Production deployment also passed/are READY. Broader launch readiness remains
+separate and blocked by the documented outstanding acceptance gates.
 
 - Public signup, analytics collection, and payments remain disabled. Candidate-authorized link-only Proof Brief sharing exists; V16's 14-day database expiry enforcement remains pending and unauthorized in Production.
 - The synthetic demo must not contact Supabase, write browser storage, emit analytics, accept uploads, or process real candidate data.
