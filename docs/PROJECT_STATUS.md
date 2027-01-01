@@ -11,7 +11,8 @@ the narrow correction subsequently passed fresh protected checks and independent
 review and merged through [PR #212](https://github.com/tushar-rawat-22/skillmint-app/pull/212)
 as `2de8f29a8332ec7d09d827a78fc58c395e464fdd`. Post-merge OAuth, both CodeQL
 analyzers and exact-SHA Production deployment `dpl_EntwCbEMnPAxkHsGpc5s4xCMynsM`
-passed/are READY; quality run 53169370895 remained in progress at this checkpoint.
+passed/are READY; [main quality run 53169370895](https://github.com/tushar-rawat-22/skillmint-app/actions/runs/53169370895)
+subsequently passed at that exact merge SHA.
 No launch-readiness claim follows from deployment readiness.
 
 At clean correction commit `ccae9fa9cd8698f09c0e09f5a8d863926c72f266`, local
