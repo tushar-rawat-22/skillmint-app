@@ -202,6 +202,85 @@ providers, followed by separate approval before any account/deployment/origin
 change. Keep the current provider untouched. Rollback must preserve independent
 database schema state; reverting an application deployment is not SQL rollback.
 
+### Reproducible offline handler proof and proxy blocker
+
+The retained [packaging helper](../e2e/support/netlify-offline-package.mjs) and
+[runtime proof](../e2e/support/netlify-offline-proof.mjs) replace temporary-only
+evidence. They refuse a Git worktree or environment-bearing app directory,
+require pinned adapter metadata and synthetic process configuration, and never
+invoke the provider CLI, account linking, deployment or prewarming. Runtime
+fetches and TCP sockets are restricted to the exact loopback fixture endpoint;
+negative fetch/socket probes are rejected before connection. Cache access is an
+explicit local 404 stub, not an emulator. All PDF/DOCX content is generated
+synthetically in memory. Output contains only coarse case verdicts, not cookies,
+tokens, resume text or provider responses. The only fixture state reset is the
+dedicated loopback synthetic server.
+
+Seven cases passed against the original isolated build: four concurrent A/B
+authenticated SSR requests with no opposite-owner serialization, no session after
+cookie absence, PDF/DOCX extraction, cross-origin denial, >4 MiB rejection and
+missing-bearer denial. The initial cookie-absence probe incorrectly treated a
+relative login Location as absolute; resolving it against the known loopback
+origin and asserting that origin fixed the test, not the application.
+
+The eighth case intentionally fails with `PROXY_NOT_PACKAGED` and process exit 1.
+Both ordinary and adapter builds have empty proxy manifests. Installed Next
+16.4.5 discovery code searches the parent of `src/app` (`src`), not the repository
+root containing the current `proxy.ts`. A **disposable-only counterfactual**
+placing identical logic at `src/proxy.ts` makes the build print Proxy, adds
+`/_middleware` with the existing matcher, and causes adapter 5.16.14 to package
+`___netlify-edge-handler-node-middleware`. No source move is committed here.
+This is a reproducible integration defect, not proof of an authorization bypass:
+SSR and extraction independently verify users. Normal cookie refresh cannot be
+certified while its expected proxy is absent. The next bounded change requires
+review of proxy placement plus actual refresh/matcher/owner-isolation regression
+coverage; do not waive frozen contracts or claim packaging executes middleware.
+
+Reproduction uses a fresh disposable export of the reviewed branch, never the
+founder checkout. Prepare the previously reviewed 5.16.14 tarball separately;
+verify its registry SHA-512 above before extraction outside the app. No installer
+or Netlify CLI is needed. From the isolated repository:
+
+```sh
+proof_app=$(mktemp -d /private/tmp/skillmint-netlify-offline.XXXXXX)
+git archive HEAD | tar -x -C "$proof_app"
+cp -R node_modules "$proof_app/node_modules"
+```
+
+In that disposable directory, run:
+
+```sh
+env -i PATH=/opt/homebrew/bin:/usr/bin:/bin NEXT_PRIVATE_STANDALONE=true npm run build:reliability
+```
+
+This script sets only the reviewed synthetic configuration and disables
+telemetry. Do not load any environment file. Back in the isolated repository,
+set `proof_adapter` to the verified extracted adapter directory and run:
+
+```sh
+env -i PATH=/opt/homebrew/bin:/usr/bin:/bin node e2e/support/netlify-offline-package.mjs \
+  --app-dir "$proof_app" --adapter-dir "$proof_adapter"
+```
+
+Then start `node e2e/support/synthetic-auth-server.mjs` in a separate local
+Terminal, and invoke the runtime proof from the repository with:
+
+```sh
+env -i PATH=/opt/homebrew/bin:/usr/bin:/bin NETLIFY_DEV=true \
+  NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321 \
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=synthetic-reliability-publishable-key \
+  NEXT_PUBLIC_APP_URL=http://127.0.0.1:3100 SUPABASE_SECRET_KEY=synthetic-local-key \
+  node e2e/support/netlify-offline-proof.mjs --app-dir "$proof_app"
+```
+
+Expected current result is seven PASS and one proxy FAIL, **not acceptance**.
+Stop the synthetic server after use. Do not run the counterfactual source move
+against a real worktree or treat its packaging result as a deployed fix. No
+official Deno/Netlify edge emulator is present in the current local environment;
+edge execution, expired-cookie refresh, CDN/cache behavior and hosted quotas
+remain unverified. No SMTP research, ticket polling or dependency monitoring is
+duplicated here; those remain in Atlas's existing scope.
+
 ### January 1 recovery delivery decision
 
 Official [Brevo transactional SMTP guidance](https://www.brevo.com/products/transactional-email/)
